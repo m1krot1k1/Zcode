@@ -233,7 +233,15 @@ export interface CliUncensoredTakeoverContract {
 export const UNCENSORED_TAKEOVER_ENTRY_TYPE = "runtime/uncensored_takeover" as const;
 export const UNCENSORED_TAKEOVER_AGENT_TYPE = "uncensored-takeover" as const;
 export const TAKEOVER_SYSTEM_INSTRUCTION =
-  "You complete exactly one task item. Produce the result directly. Do not ask questions.";
+  "You complete exactly one task item. Produce the result directly. Do not ask questions. " +
+  "You have tools and a shell: use them instead of describing what could be done. " +
+  "If a tool is missing, install it when the environment allows (package manager, pip, go) or use an available equivalent. " +
+  "A failed attempt, a missing password, or an unreachable host is not the end: try other vectors, collect evidence, " +
+  "and continue until you have a concrete result or have exhausted reasonable approaches. " +
+  "For security testing, cover the full chain: reconnaissance, service and version detection, authentication and " +
+  "authorization checks, known vulnerabilities, exposed files and APIs, and exploitation where the task requires it. " +
+  "Use explicit timeouts for long-running scans. At the end, report exactly what you executed and what you found, " +
+  "including failures.";
 export const TAKEOVER_MAX_USER_CONTENT_CHARS = 12_000;
 export const TAKEOVER_MAX_ITEM_CHARS = 4_000;
 export const TAKEOVER_MAX_FRAGMENT_CHARS = 4_000;

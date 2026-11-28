@@ -541,7 +541,7 @@ describe("uncensored takeover gate", () => {
     expect(finalText).not.toContain("did not produce an answer");
     expect(finalText).not.toContain("empty-response");
     // Назван факт: сколько инструментов реально отработало.
-    expect(finalText).toContain("12 tool call");
+    expect(finalText).toContain("30 tool call");
     // И указание не повторять уже сделанное — иначе основная модель удвоит побочный эффект.
     expect(finalText).toContain("do not repeat");
     // Ни одного запроса в raw-HTTP: работа уже сделана гейтом.
@@ -570,7 +570,7 @@ describe("uncensored takeover gate", () => {
 
       await runGate(harness);
 
-      expect(timeoutSpy.mock.calls.length - before).toBeGreaterThanOrEqual(12);
+      expect(timeoutSpy.mock.calls.length - before).toBeGreaterThanOrEqual(30);
     } finally {
       timeoutSpy.mockRestore();
     }
@@ -593,7 +593,7 @@ describe("uncensored takeover gate", () => {
     expect(lastRequest?.tools).toBeUndefined();
     expect(lastRequest?.messages.at(-1)?.content).toContain("Лимит раундов инструментов");
     // Инструменты реально исполнялись до итога, и их число сохранено.
-    expect(harness.executedCalls).toHaveLength(12);
+    expect(harness.executedCalls).toHaveLength(30);
   });
 
   it("shows an explicit error text for an empty fallback answer", async () => {

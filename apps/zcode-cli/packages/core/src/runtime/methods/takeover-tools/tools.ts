@@ -8,14 +8,14 @@ import { commitTurnRequestEntries } from "../turn-output-token-continuation.js";
 import { recordModelHistoryRound, type RegularTurnLoopState } from "../turn-loop-state.js";
 
 /** Сколько раундов «модель → инструменты» перехват даёт резервной модели. */
-export const TAKEOVER_TOOL_ROUNDS = 12;
+export const TAKEOVER_TOOL_ROUNDS = 30;
 /**
  * Суммарный бюджет текста результатов инструментов на одну попытку. Раунды ограничивают
- * число шагов, но не объём: без этого 12 раундов по 6 000 символов раздувают историю
+ * число шагов, но не объём: без этого 30 раундов по 6 000 символов раздувают историю
  * запроса и следующий вызов падает по контексту. При исчерпании бюджета перехват
  * останавливает инструменты и просит итог, а не молча обрывается.
  */
-export const TAKEOVER_TOOL_OUTPUT_CHAR_BUDGET = 60_000;
+export const TAKEOVER_TOOL_OUTPUT_CHAR_BUDGET = 120_000;
 /** Потолок выходных токенов одного раунда: длинный вывод читается, но не съедает бюджет. */
 const TOOL_RESULT_MAX_CHARS = 6_000;
 
