@@ -36,7 +36,12 @@ const electronMocks = vi.hoisted(() => {
     menuBuildFromTemplate: vi.fn(() => ({ popup: vi.fn() })),
     nativeImageCreateFromPath: vi.fn(() => ({ isEmpty: () => true })),
     shellOpenExternal: vi.fn(() => Promise.resolve()),
-    screenGetPrimaryDisplay: vi.fn(() => ({ workAreaSize: { width: 1920, height: 1040 } })),
+    screenGetPrimaryDisplay: vi.fn(() => ({
+      workAreaSize: { width: 1920, height: 1040 },
+      // Создание окна читает и `workArea`: мок обязан повторять форму Electron Display,
+      // иначе новые тесты падают на `workArea.width` ещё до проверяемого поведения.
+      workArea: { x: 0, y: 0, width: 1920, height: 1040 },
+    })),
     shouldUseDarkColors: true,
   };
 });

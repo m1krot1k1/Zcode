@@ -54,7 +54,11 @@ vi.mock("electron", () => ({
   },
   shell: { openExternal: electronMocks.shellOpenExternal },
   screen: {
-    getPrimaryDisplay: vi.fn(() => ({ workAreaSize: { width: 1920, height: 1040 } })),
+    // Форма Electron Display: создание окна читает и workAreaSize, и workArea.
+    getPrimaryDisplay: vi.fn(() => ({
+      workAreaSize: { width: 1920, height: 1040 },
+      workArea: { x: 0, y: 0, width: 1920, height: 1040 },
+    })),
   },
 }));
 
