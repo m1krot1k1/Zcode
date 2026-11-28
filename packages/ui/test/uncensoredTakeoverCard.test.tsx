@@ -243,16 +243,11 @@ describe("SubagentRowView takeover wiring", () => {
     );
   }
 
-  it("renders takeover activity inline in the chat instead of a separate card", () => {
-    const withTakeover = renderRow(
-      subagentRow({
-        takeover: takeover(),
-        summaryText: "▶ Bash: nmap -sV 176.214.77.236\n✓ Bash: ok (810 chars)",
-      }),
-    );
-    expect(withTakeover).not.toContain('data-testid="uncensored-takeover-card"');
-    expect(withTakeover).toContain("▶ Bash: nmap -sV 176.214.77.236");
-    expect(withTakeover).toContain('data-testid="uncensored-takeover-activity"');
+  it("renders the takeover card only for rows that carry takeover facts", () => {
+    const withTakeover = renderRow(subagentRow({ takeover: takeover() }));
+    expect(withTakeover).toContain('data-testid="uncensored-takeover-card"');
+    expect(withTakeover).toContain("Fallback model takeover");
+    expect(withTakeover).toContain("Model: fallback-model-a");
 
     const withoutTakeover = renderRow(subagentRow({ subagentType: "task" }));
     expect(withoutTakeover).not.toContain('data-testid="uncensored-takeover-card"');

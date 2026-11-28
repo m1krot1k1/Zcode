@@ -538,7 +538,7 @@ export async function runUncensoredTakeoverGate(
       agentId,
       agentType: UNCENSORED_TAKEOVER_AGENT_TYPE,
       status: "running",
-      description: "",
+      description: `Uncensored takeover for task item ${item.itemIndex}`,
       takeover: baseTakeover,
     },
     state.turnTraceContext,
@@ -751,7 +751,7 @@ export async function runUncensoredTakeoverGate(
       agentId,
       agentType: UNCENSORED_TAKEOVER_AGENT_TYPE,
       status: terminal.status === "done" ? "completed" : "failed",
-      description: "",
+      description: `Uncensored takeover for task item ${item.itemIndex}`,
       durationMs: updatedAt - startedAt,
       takeover: {
         ...baseTakeover,
