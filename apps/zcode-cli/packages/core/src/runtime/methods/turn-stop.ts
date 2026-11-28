@@ -235,6 +235,7 @@ export async function finishModelStepWithoutToolCalls(
   // finishes with the fallback outcome as the turn's final visible answer.
   const takeover = await runUncensoredTakeoverGate.call(this, state, {
     querySource: options.querySource,
+    assistantMessageId: options.assistantMessageId,
     result: options.result,
   });
   if (takeover.action === "continue") return "continue";

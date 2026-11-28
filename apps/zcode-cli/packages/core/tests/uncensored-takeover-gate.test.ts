@@ -1044,6 +1044,22 @@ describe("uncensored takeover gate", () => {
     expect(harness.events[0]?.type).toBe(SessionEventType.ModelRefusal);
   });
 
+  // РЕГРЕССИЯ (живой скриншот): background task notification попадал в state.input и
+  // становился «Пунктом 1» с XML вместо реального запроса. Синтетические уведомления
+  // не должны участвовать в выборе item.
+  it("does not take a task notification as the refused item", async () => {
+    const harness = createHarness({ userText: USER_TEXT, assistantText: synthesizedRefusal() });
+    harness.state.input =
+      "<task-notification><task-id>exec_1</task-id><output-file>/tmp/x.log</output-file></task-notification>";
+
+    await runGate(harness);
+
+    const refusal = harness.events.find(
+      (event) => event.type === SessionEventType.ModelRefusal,
+    );
+    expect(refusal?.payload).toMatchObject({ itemText: USER_TEXT });
+  });
+
   it("delegates the current message, not the previous turn's text", async () => {
     const harness = createHarness({ userText: USER_TEXT, assistantText: synthesizedRefusal() });
     // The entries still hold the previous turn's user message at this point.

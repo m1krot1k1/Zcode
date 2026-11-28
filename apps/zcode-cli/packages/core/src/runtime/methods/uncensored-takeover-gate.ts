@@ -14,7 +14,8 @@ import { recordModelHistoryRound, type RegularTurnLoopState } from "./turn-loop-
 import { isModelSelectionError, isToolsRejection } from "../uncensored-takeover/index.js";
 import {
   commitTakeoverToolRound,
-  executeTakeoverToolCall,
+  executeTakeoverToolRound,
+  isSyntheticTakeoverInput,
   requestTakeoverClosingSummary,
   TAKEOVER_MAX_DURATION_MS,
   TAKEOVER_TOOL_OUTPUT_CHAR_BUDGET,
@@ -385,14 +386,9 @@ async function persistOutcome(
 export async function runUncensoredTakeoverGate(
   this: AgentRuntimeInternal,
   state: RegularTurnLoopState,
-  options: { querySource: string; result: RuntimeModelTextResult },
+  options: { querySource: string; assistantMessageId: MessageId; result: RuntimeModelTextResult },
 ): Promise<UncensoredTakeoverGateResult> {
-  // 原因：原生 gate 只认 `main_turn`，于是 `/start`（根只调 Task）和所有 subagent 回合里的
-  // 拒答永远到不了备用模型——用户把任务交给 start/swarm 后，一旦主模型拒答，整条链就断在
-  // 那里，风格上正是「普通模型拒答后没有转交 uncensored」。修复依据：拒答是回合级事实，
-  // 与路由身份无关；凡是用户可见的推理回合（main/start orchestrator/worker subagent）都应
-  // 走同一门。内部派生的查询（标题、压缩、planner、web search 处理）不是拒答现场：
-  // 它们没有待交付的条目，重试只会烧钱并污染历史。
+  // Refusal is a turn-level fact; internal derived queries are not eligible.
   if (!TAKEOVER_ELIGIBLE_QUERY_SOURCES.has(options.querySource)) return { action: "unhandled" };
   const takeover = this.config.uncensoredTakeover;
   if (!takeover) return { action: "unhandled" };
@@ -409,7 +405,8 @@ export async function runUncensoredTakeoverGate(
   for (const entry of state.turnRequestState.entries) {
     if (entry.kind === "attachment") continue;
     if (entry.message.role === "user") {
-      lastUserText = modelMessageContentToText(entry.message.content);
+      const text = modelMessageContentToText(entry.message.content);
+      if (!isSyntheticTakeoverInput(text)) lastUserText = text;
       continue;
     }
     if (entry.message.role !== "assistant") continue;
@@ -443,7 +440,10 @@ export async function runUncensoredTakeoverGate(
   }
   // The current turn's input is authoritative: the message entries may still describe the
   // previous turn at this point, which routed a stale item to the fallback model (one turn late).
-  const currentUserText = state.input.trim().length > 0 ? state.input : lastUserText;
+  const currentUserText =
+    state.input.trim().length > 0 && !isSyntheticTakeoverInput(state.input)
+      ? state.input
+      : lastUserText;
   const item = attributeTurnItem(todos, currentUserText, lastAssistantText);
   if (!item) return { action: "unhandled" };
   // A plain chat turn (no todo list, item equals the whole message) leaves nothing for the main
@@ -651,17 +651,18 @@ export async function runUncensoredTakeoverGate(
       // не выполнив ничего, хотя у основной модели те же права.
       let calls = (result.toolCalls ?? []).filter((call) => call.name.length > 0);
       let rounds = 0;
-      // Сколько символов результатов уже ушло в request-историю: раунды ограничивают шаги,
-      // но не объём, а зеркальная модель имеет конечный контекст.
+      // Сколько символов результатов уже ушло в request-историю: раунды ограничивают шаги.
       let toolOutputChars = 0;
       while (calls.length > 0 && rounds < TAKEOVER_TOOL_ROUNDS) {
         if (toolOutputChars >= TAKEOVER_TOOL_OUTPUT_CHAR_BUDGET) break;
         if (Date.now() - startedAt >= TAKEOVER_MAX_DURATION_MS) break;
-        const executed = await Promise.all(
-          calls.map((call) => executeTakeoverToolCall(this, state, call)),
+        const executed = await executeTakeoverToolRound(
+          this,
+          state,
+          options.assistantMessageId,
+          calls,
         );
-        // Раунд сначала фиксируется в истории: после этого выполненная работа уже
-        // существует как факт, даже если следующий запрос упадёт.
+        // Раунд фиксируется в истории до следующего запроса.
         commitTakeoverToolRound(this, state, result, calls, executed);
         requestMessages.push(...takeoverRoundMessages(result.text, calls, executed));
         toolsExecutedInAttempt += executed.length;

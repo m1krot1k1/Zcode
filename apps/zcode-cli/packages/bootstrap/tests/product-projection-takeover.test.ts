@@ -39,6 +39,43 @@ const runningTakeover = {
 };
 
 describe("uncensored takeover projection", () => {
+  it("projects fallback tool calls as normal tool rows", () => {
+    const { apply } = harness();
+    const schedule = { parallelGroups: [["call-1"]], executionOrder: ["call-1"] };
+
+    const scheduled = apply(SessionEventType.ToolCallScheduled, {
+      toolCallId: "call-1",
+      assistantMessageId: "assistant-refusal",
+      agentType: "uncensored-takeover",
+      toolName: "Bash",
+      input: { command: "nmap -sV 176.214.77.236" },
+      schedule,
+    });
+    const created = scheduled
+      .filter(
+        (delta): delta is Extract<typeof delta, { op: "row.appended" | "row.upserted" }> =>
+          delta.op === "row.appended" || delta.op === "row.upserted",
+      )
+      .map((delta) => delta.row)
+      .find((row) => row.kind === "toolCall");
+    expect(created?.toolName).toBe("Bash");
+
+    const completed = apply(SessionEventType.ToolCallResult, {
+      toolCallId: "call-1",
+      agentType: "uncensored-takeover",
+      result: { success: true, content: "OPEN 443" },
+      duration: 25,
+    });
+    const updated = completed
+      .filter(
+        (delta): delta is Extract<typeof delta, { op: "row.appended" | "row.upserted" }> =>
+          delta.op === "row.appended" || delta.op === "row.upserted",
+      )
+      .map((delta) => delta.row)
+      .find((row) => row.kind === "toolCall");
+    expect(updated).toMatchObject({ status: "success" });
+  });
+
   it("carries the fallback answer into the subagent row", () => {
     const { apply } = harness();
 

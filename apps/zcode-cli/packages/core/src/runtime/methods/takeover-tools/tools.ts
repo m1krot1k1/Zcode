@@ -1,4 +1,5 @@
 import type { ModelInputMessage, ModelToolCall, ModelToolContract } from "@zcode/contracts";
+import { SessionEventType, type MessageId } from "@zcode/contracts";
 import { createRuntimeAssistantEntry, createRuntimeToolResultEntry } from "../../../agent/message-history.js";
 import { modelMessageContentToText } from "../../deps.js";
 import { modelContentForToolResult } from "../../helpers/index.js";
@@ -96,11 +97,80 @@ export async function requestTakeoverClosingSummary<
   }
 }
 
+/** Synthetic task/background notifications must never become the takeover item text. */
+export function isSyntheticTakeoverInput(text: string): boolean {
+  return /^<(?:task-notification|system-reminder|tool-use-id|task-id|output-file)\b/iu.test(
+    text.trimStart(),
+  );
+}
+
 export interface ExecutedToolCall {
   toolCallId: string;
   toolName: string;
   content: string;
   isError: boolean;
+}
+
+const TAKEOVER_TOOL_AGENT_TYPE = "uncensored-takeover";
+
+async function appendToolEvent(
+  runtime: AgentRuntimeInternal,
+  state: RegularTurnLoopState,
+  type: SessionEventType,
+  payload: Record<string, unknown>,
+): Promise<void> {
+  const event = runtime.createEvent(type, payload, state.turnTraceContext);
+  await runtime.appendEvent(event, state.turnTraceContext);
+  state.events.push(event);
+}
+
+/**
+ * Раунд перехвата как обычные tool-события основного чата. `agentType` — маркер,
+ * который projection пропускает даже в фазе завершения turn; `source` остаётся пустым,
+ * поэтому это не зеркало child-сессии и UI рисует стандартные tool-карточки.
+ */
+export async function executeTakeoverToolRound(
+  runtime: AgentRuntimeInternal,
+  state: RegularTurnLoopState,
+  assistantMessageId: MessageId,
+  calls: readonly ModelToolCall[],
+): Promise<ExecutedToolCall[]> {
+  const schedule = {
+    parallelGroups: calls.map((call) => [call.id]),
+    executionOrder: calls.map((call) => call.id),
+  };
+  const started = new Map<string, number>();
+  for (const call of calls) {
+    const at = Date.now();
+    started.set(call.id, at);
+    await appendToolEvent(runtime, state, SessionEventType.ToolCallScheduled, {
+      toolCallId: call.id,
+      assistantMessageId,
+      agentType: TAKEOVER_TOOL_AGENT_TYPE,
+      toolName: call.name,
+      input: call.input,
+      schedule,
+    });
+    await appendToolEvent(runtime, state, SessionEventType.ToolCallStarted, {
+      toolCallId: call.id,
+      toolName: call.name,
+      agentType: TAKEOVER_TOOL_AGENT_TYPE,
+      startedAt: new Date(at),
+    });
+  }
+  const executed = await Promise.all(
+    calls.map((call) => executeTakeoverToolCall(runtime, state, call)),
+  );
+  for (const item of executed) {
+    const at = started.get(item.toolCallId) ?? Date.now();
+    await appendToolEvent(runtime, state, SessionEventType.ToolCallResult, {
+      toolCallId: item.toolCallId,
+      agentType: TAKEOVER_TOOL_AGENT_TYPE,
+      result: { success: !item.isError, content: item.content },
+      duration: Math.max(0, Date.now() - at),
+    });
+  }
+  return executed;
 }
 
 /**

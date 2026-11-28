@@ -31,6 +31,11 @@ import { buildToolOutput } from "./projection-rows.js";
 import { stringifyToolInput, toProtocolToolCallDisplay } from "./product-projection-types.js";
 import type { ProductProjectionContext } from "./product-projection-context.js";
 
+/** Fallback-tool events are attributed by agentType, not by a child-session mirror. */
+function isTakeoverToolEvent(event: SessionEvent): boolean {
+  return (event.payload as { agentType?: unknown }).agentType === "uncensored-takeover";
+}
+
 export function closeOpenToolRows(
   self: ProductProjectionContext,
   event: SessionEvent,
@@ -294,7 +299,7 @@ export function onToolCallScheduled(
   self: ProductProjectionContext,
   event: SessionEvent,
 ): ConversationDelta[] {
-  if (self.isMirroredSubagentToolEvent(event) || !self.isRunning()) return [];
+  if (self.isMirroredSubagentToolEvent(event) || (!self.isRunning() && !isTakeoverToolEvent(event))) return [];
   const payload = event.payload as ToolCallScheduledPayload;
   const toolCallId = String(payload.toolCallId);
   self.fileToolInputPreviewByCallId.delete(toolCallId);
@@ -357,7 +362,7 @@ export function onToolCallActivity(
   self: ProductProjectionContext,
   event: SessionEvent,
 ): ConversationDelta[] {
-  if (self.isMirroredSubagentToolEvent(event) || !self.isRunning()) return [];
+  if (self.isMirroredSubagentToolEvent(event) || (!self.isRunning() && !isTakeoverToolEvent(event))) return [];
   const payload = event.payload as ToolCallStartedPayload;
   self.recordHighspeedToolStarted(self.turnIdOf(event), String(payload.toolCallId), self.ms(event));
   const row = self.findToolRow(String(payload.toolCallId));
@@ -369,7 +374,7 @@ export function onToolCallProgress(
   self: ProductProjectionContext,
   event: SessionEvent,
 ): ConversationDelta[] {
-  if (self.isMirroredSubagentToolEvent(event) || !self.isRunning()) return [];
+  if (self.isMirroredSubagentToolEvent(event) || (!self.isRunning() && !isTakeoverToolEvent(event))) return [];
   const payload = event.payload as ToolCallProgressPayload;
   const row = self.findToolRow(String(payload.toolCallId));
   if (!row || row.status !== "running") return [];
@@ -408,7 +413,7 @@ export function onToolCallResult(
   self: ProductProjectionContext,
   event: SessionEvent,
 ): ConversationDelta[] {
-  if (self.isMirroredSubagentToolEvent(event) || !self.isRunning()) return [];
+  if (self.isMirroredSubagentToolEvent(event) || (!self.isRunning() && !isTakeoverToolEvent(event))) return [];
   const payload = event.payload as ToolCallResultPayload;
   const toolCallId = String(payload.toolCallId);
   self.recordHighspeedToolEnded(self.turnIdOf(event), toolCallId, self.ms(event), payload.duration);
@@ -494,7 +499,7 @@ export function onToolCallError(
   self: ProductProjectionContext,
   event: SessionEvent,
 ): ConversationDelta[] {
-  if (self.isMirroredSubagentToolEvent(event) || !self.isRunning()) return [];
+  if (self.isMirroredSubagentToolEvent(event) || (!self.isRunning() && !isTakeoverToolEvent(event))) return [];
   const payload = event.payload as ToolCallErrorPayload;
   self.recordHighspeedToolEnded(self.turnIdOf(event), String(payload.toolCallId), self.ms(event));
   const row = self.findToolRow(String(payload.toolCallId));

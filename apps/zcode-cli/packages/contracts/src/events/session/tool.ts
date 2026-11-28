@@ -17,6 +17,8 @@ import type { ErrorPayload, ToolResultPayload, ToolSchedulePayload } from "./sup
 export interface ToolCallScheduledPayload {
   toolCallId: ToolCallId;
   assistantMessageId?: MessageId;
+  /** Attribution of a fallback-tool round; not a child-session mirror. */
+  agentType?: string;
   toolName: string;
   input: unknown;
   dependencies?: ToolCallId[];
@@ -29,6 +31,7 @@ export interface ToolCallScheduledPayload {
 export interface ToolCallStartedPayload {
   toolCallId: ToolCallId;
   toolName?: string;
+  agentType?: string;
   startedAt: Date;
   display?: ToolResultDisplayPayload;
   /**
@@ -59,6 +62,7 @@ export interface ToolCallProgressPayload {
 
 export interface ToolCallResultPayload {
   toolCallId: ToolCallId;
+  agentType?: string;
   result: ToolResultPayload;
   duration: number;
   /** Skill metadata 仅用于 telemetry，不进入模型可见的 result.content。 */

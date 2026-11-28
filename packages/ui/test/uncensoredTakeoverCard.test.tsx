@@ -118,9 +118,9 @@ describe("UncensoredTakeoverCard content", () => {
     expect(screen.getByTestId("uncensored-takeover-output").textContent).toBe(
       "The failing test now passes.",
     );
-    expect(screen.getByTestId("uncensored-takeover-card").getAttribute("data-takeover-status")).toBe(
-      "done",
-    );
+    expect(
+      screen.getByTestId("uncensored-takeover-card").getAttribute("data-takeover-status"),
+    ).toBe("done");
   });
 
   it("localizes the card through the active chat catalog", () => {
@@ -150,14 +150,10 @@ describe("UncensoredTakeoverCard content", () => {
   });
 
   it("shows an explicit no-enabled-models hint without an empty output block", () => {
-    renderCard(
-      takeover({ modelId: null, status: "no-enabled-models", output: "" }),
-    );
+    renderCard(takeover({ modelId: null, status: "no-enabled-models", output: "" }));
 
     expect(screen.getByText("No enabled models")).toBeTruthy();
-    expect(
-      screen.getByText("Enable at least one fallback model in settings."),
-    ).toBeTruthy();
+    expect(screen.getByText("Enable at least one fallback model in settings.")).toBeTruthy();
     expect(screen.queryByTestId("uncensored-takeover-output")).toBeNull();
   });
 });
@@ -222,11 +218,10 @@ describe("SubagentRowView takeover wiring", () => {
     );
   }
 
-  it("renders the takeover card only for rows that carry takeover facts", () => {
+  it("does not render a takeover card in the main timeline", () => {
     const withTakeover = renderRow(subagentRow({ takeover: takeover() }));
-    expect(withTakeover).toContain('data-testid="uncensored-takeover-card"');
-    expect(withTakeover).toContain("Fallback model takeover");
-    expect(withTakeover).toContain("Model: fallback-model-a");
+    expect(withTakeover).not.toContain('data-testid="uncensored-takeover-card"');
+    expect(withTakeover).not.toContain("Fallback model takeover");
 
     const withoutTakeover = renderRow(subagentRow({ subagentType: "task" }));
     expect(withoutTakeover).not.toContain('data-testid="uncensored-takeover-card"');

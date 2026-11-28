@@ -2,6 +2,8 @@
 export {
   commitTakeoverToolRound,
   executeTakeoverToolCall,
+  executeTakeoverToolRound,
+  isSyntheticTakeoverInput,
   requestTakeoverClosingSummary,
   TAKEOVER_MAX_DURATION_MS,
   TAKEOVER_TOOL_OUTPUT_CHAR_BUDGET,
