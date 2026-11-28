@@ -12,7 +12,6 @@ import {
   ReasoningTrigger,
 } from "@/components/ai-elements/reasoning.js";
 import { RowShell } from "@/v4/conversation-row-view/RowShell.js";
-import { UncensoredTakeoverCard } from "@/v4/uncensored-takeover/index.js";
 
 export const ArtifactRowView = memo(function ArtifactRowView({ row }: { row: ArtifactRow }) {
   return (
@@ -81,11 +80,20 @@ export const TurnHeaderRowView = memo(function TurnHeaderRowView({ row }: { row:
 });
 
 export const SubagentRowView = memo(function SubagentRowView({ row }: { row: SubagentRow }) {
-  // takeover 行携带投影后的完整事实，直接用同一张卡片渲染；裸行仍走兜底摘要。
+  // Takeover идёт в обычный таймлайн: пользователь хочет видеть команды и результат
+  // как продолжение чата, а не отдельную карточку subagent-а. Финальный отчёт уже
+  // приходит обычным assistant-сообщением; здесь остаётся live-лог инструментов.
   if (row.takeover) {
+    const activity = row.summaryText.trim();
+    if (!activity) return null;
     return (
       <RowShell rowId={row.rowId}>
-        <UncensoredTakeoverCard takeover={row.takeover} activity={row.summaryText} />
+        <div
+          data-testid="uncensored-takeover-activity"
+          className="my-2 min-w-0 whitespace-pre-wrap break-words wrap-anywhere font-mono text-ui-sm text-foreground-subtle"
+        >
+          {activity}
+        </div>
       </RowShell>
     );
   }
