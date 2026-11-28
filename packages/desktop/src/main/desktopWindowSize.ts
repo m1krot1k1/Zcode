@@ -33,6 +33,37 @@ type WindowSizePersistenceTarget = Pick<
   "getNormalBounds" | "isDestroyed" | "isMaximized" | "on"
 >;
 
+/** What the window needs to be placed on screen: the clamped size plus an origin that keeps
+ * the whole window inside the primary work area. */
+export type DesktopWindowBounds = Pick<Rectangle, "x" | "y" | "width" | "height">;
+
+/**
+ * 计算主窗口创建时的位置与尺寸。
+ *
+ * 尺寸一直被夹到工作区（`resolveDesktopWindowSize`），位置从来没有：`desktopWindowSize`
+ * 只存 width/height/maximized，构造参数里不传 x/y，于是落点由窗口管理器决定。本机
+ * Cinnamon/X11 实测把窗口放到了 `x=2778`（屏宽 2560）——窗口完整创建、Host 就绪、会话都在，
+ * 只是整块在屏幕右边缘之外，而应用内没有任何入口能把它拉回来，用户看到的就是「程序没启动」。
+ *
+ * 所以位置不再交给窗口管理器猜：按夹好的尺寸把窗口**居中**放到主工作区。居中而不是贴
+ * 左上角，是因为大窗口（实测 1169x1350）贴角会把底边和右侧余量全堆到一个方向；居中在
+ * 任何工作区尺寸下都留下对称的余量，且每次启动落点一致、可预测。多显示器下暂按主工作区
+ * 放置——位置不作为用户偏好持久化，它只是每次启动的安全落点，不是记忆。
+ */
+export function resolveDesktopWindowBounds(
+  persisted: DesktopWindowSize | undefined,
+  primaryWorkArea: Rectangle,
+): DesktopWindowBounds {
+  const size = resolveDesktopWindowSize(persisted, primaryWorkArea);
+  return {
+    // 工作区可能比最小窗口还小（极端缩小的工作区），此时 origin 不得为负。
+    x: Math.max(primaryWorkArea.x, primaryWorkArea.x + Math.round((primaryWorkArea.width - size.width) / 2)),
+    y: Math.max(primaryWorkArea.y, primaryWorkArea.y + Math.round((primaryWorkArea.height - size.height) / 2)),
+    width: size.width,
+    height: size.height,
+  };
+}
+
 export function attachDesktopWindowSizePersistence(
   win: WindowSizePersistenceTarget,
   save: (state: DesktopWindowSize) => Promise<void>,

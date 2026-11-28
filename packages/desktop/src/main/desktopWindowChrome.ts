@@ -34,6 +34,7 @@ import { resolveDesktopWindowChromeState } from "./desktopWindowChromeState.js";
 import {
   MIN_DESKTOP_WINDOW_HEIGHT,
   MIN_DESKTOP_WINDOW_WIDTH,
+  resolveDesktopWindowBounds,
   resolveDesktopWindowSize,
   type DesktopWindowSize,
 } from "./desktopWindowSize.js";
@@ -759,9 +760,17 @@ export function createBrowserWindow(options: {
     options.initialWindowSize,
     screen.getPrimaryDisplay().workAreaSize,
   );
+  // 位置与尺寸一起算：尺寸本来就被夹到工作区，位置从前没有，于是落点由窗口管理器决定，
+  // 实测被放到了屏幕右边缘之外，而应用内没有任何入口把它拉回来。
+  const initialWindowBounds = resolveDesktopWindowBounds(
+    options.initialWindowSize,
+    screen.getPrimaryDisplay().workArea,
+  );
   const win = new BrowserWindow({
-    width: initialWindowSize.width,
-    height: initialWindowSize.height,
+    width: initialWindowBounds.width,
+    height: initialWindowBounds.height,
+    x: initialWindowBounds.x,
+    y: initialWindowBounds.y,
     minWidth: MIN_DESKTOP_WINDOW_WIDTH,
     // 1280x720 桌面环境的可用高度通常低于 768，过高的最小高度会导致用户无法继续缩小窗口。
     minHeight: MIN_DESKTOP_WINDOW_HEIGHT,
