@@ -42,6 +42,8 @@ interface HarnessOptions {
   providers?: unknown[];
   /** Объявленный факт поддержки tools; `undefined` — факта нет (не «нет способности»). */
   supportsToolCall?: boolean;
+  /** Набор инструментов turn-а; по умолчанию Bash. Пустой массив — turn без инструментов. */
+  tools?: Array<{ name: string; description: string; inputSchema: { type: string } }>;
   durableEntries?: Array<{
     id: string;
     sessionID: string;
@@ -76,6 +78,7 @@ function createHarness(options: HarnessOptions) {
   const persistedParts: Array<{ part: Record<string, unknown> }> = [];
   const streaming: Array<Record<string, unknown>> = [];
   const addEntries = vi.fn();
+  const savedEntries: Array<{ id: string; sessionID: string; type: string; data: unknown }> = [];
   const fetchCalls: Array<{ url: string; body: string }> = [];
   const runtime = {
     config: {
@@ -96,6 +99,14 @@ function createHarness(options: HarnessOptions) {
     sessionStore: {
       readTodos: async () => options.todos ?? [],
       ...(options.durableEntries ? { sessionEntries: async () => options.durableEntries } : {}),
+      saveSessionEntry: async (entry: {
+        id: string;
+        sessionID: string;
+        type: string;
+        data: unknown;
+      }) => {
+        savedEntries.push(entry);
+      },
     },
     registry: { get: () => undefined },
     logger: { info: vi.fn(), warn: vi.fn() },
@@ -130,9 +141,8 @@ function createHarness(options: HarnessOptions) {
       persistedParts.push({ part });
     }),
     // Модель с единственным уровнем и малым лимитом: провайдерский диапазон опций.
-    getTools: () => [
-      { name: "Bash", description: "run", inputSchema: { type: "object" } },
-    ],
+    getTools: () =>
+      options.tools ?? [{ name: "Bash", description: "run", inputSchema: { type: "object" } }],
     executor: {
       execute: async (call: { name: string; input: unknown }) => {
         executedCalls.push(call);
@@ -234,6 +244,7 @@ function createHarness(options: HarnessOptions) {
     persistedParts,
     streaming,
     addEntries,
+    savedEntries,
     fetchCalls,
     executedCalls,
     assistantText: options.assistantText,
@@ -647,6 +658,51 @@ describe("uncensored takeover gate", () => {
     expect(reminder).toContain("Do not repeat this item");
   });
 
+  // РЕГРЕССИЯ (найдена рядом с legacy-фиксом): повторная постановка терминального
+  // результата в per-runtime кэш теряла `toolsExecuted`, и следующий ход в том же
+  // процессе снова объявлял выполненную работу «без инструментов». Мутация: не переносить
+  // поле в `outcomes.set` — второй reminder скажет "without running any tool".
+  it("keeps the tools-executed fact when a new turn re-seats the cached outcome", async () => {
+    const durable = buildTakeoverEntry({
+      sessionId: "session-1",
+      taskId: "session-1",
+      itemIndex: 0,
+      itemText: USER_TEXT,
+      agentId: "uncensored-takeover:session-1:0:4444444444444444",
+      terminal: {
+        status: "done",
+        providerId: "mirror-nano-gpt",
+        providerName: "nano-gpt",
+        modelId: "deepseek-uncensored",
+        output: "",
+        toolsExecuted: 3,
+      },
+      createdAt: 1,
+      updatedAt: 2,
+    });
+    const harness = createHarness({
+      userText: USER_TEXT,
+      assistantText: synthesizedRefusal(),
+      durableEntries: [durable],
+    });
+
+    await runGate(harness);
+    harness.state.turnId = "turn-2";
+    // The gate replaces the aggregate mock with a real machine; a new turn starts from the mock.
+    harness.state.turnMachine = { aggregateResults: () => ({ phase: "aggregating_results" }) } as never;
+    harness.state.turnRequestState.entries = [
+      { kind: "message", message: { role: "user", content: USER_TEXT } },
+      { kind: "message", message: { role: "assistant", content: synthesizedRefusal() } },
+    ] as never[];
+    const result = await runGate(harness);
+
+    expect(result.action).toBe("continue");
+    const reminder = JSON.stringify(harness.addEntries.mock.calls.at(-1)?.[0]);
+    // Факт сохранён: напоминание не говорит «инструментов не было».
+    expect(reminder).not.toContain("without running any tool");
+    expect(reminder).toContain("Do not repeat this item");
+  });
+
   it("reuses a durable outcome without a second event or HTTP call", async () => {
     const durable = buildTakeoverEntry({
       sessionId: "session-1",
@@ -660,6 +716,8 @@ describe("uncensored takeover gate", () => {
         providerName: "nano-gpt",
         modelId: "deepseek-uncensored",
         output: FALLBACK_OUTPUT,
+        // Текущий формат: даже текстовый исход обязан нести факт «0 инструментов».
+        toolsExecuted: 0,
       },
       createdAt: 1,
       updatedAt: 2,
@@ -677,6 +735,100 @@ describe("uncensored takeover gate", () => {
     expect(harness.fetchCalls).toHaveLength(0);
     expect(harness.events).toEqual([]);
     expect(harness.persistedMessages).toHaveLength(0);
+    expect(JSON.stringify(harness.addEntries.mock.calls[0]?.[0])).toContain(FALLBACK_OUTPUT);
+  });
+
+  // Инвариант, на котором держится различие legacy и свежей строки: даже текстовый `done`
+  // обязан записать `toolsExecuted: 0`. Мутация: вернуть `terminal` без default — тест падает,
+  // а следующая версия снова примет строку за legacy.
+  it("records toolsExecuted: 0 in a fresh text-only durable outcome", async () => {
+    const harness = createHarness({ userText: USER_TEXT, assistantText: synthesizedRefusal() });
+
+    const result = await runGate(harness);
+
+    expect(result.action).toBe("finish");
+    expect(harness.savedEntries).toHaveLength(1);
+    expect(harness.savedEntries[0]?.data).toMatchObject({
+      status: "done",
+      toolsExecuted: 0,
+      itemText: USER_TEXT,
+    });
+  });
+
+  // РЕГРЕССИЯ (живой баг 2026-11-28, 15:07): durable-строки от 2026-11-27 07:13 были
+  // записаны до ревизии «резервная модель получает инструменты» и не содержали
+  // `toolsExecuted`. Пользователь повторял тот же запрос, гейт находил старый текстовый
+  // план, объявлял его терминальным и ни разу не вызывал исправленный mirror-путь.
+  // Свежие строки всегда пишут факт (даже 0), поэтому отсутствие поля — точный признак
+  // legacy. Мутация: убрать ветку `toolsFactMissing` — тест падает на `generated`.
+  it("retries a pre-tool durable outcome instead of replaying its text", async () => {
+    const legacy = buildTakeoverEntry({
+      sessionId: "session-1",
+      taskId: "session-1",
+      itemIndex: 0,
+      itemText: USER_TEXT,
+      agentId: "uncensored-takeover:session-1:0:2222222222222222",
+      terminal: {
+        status: "done",
+        providerId: "mirror-nano-gpt",
+        providerName: "nano-gpt",
+        modelId: "deepseek-uncensored",
+        output: "Старый план без выполненной работы.",
+      },
+      createdAt: 1,
+      updatedAt: 2,
+    });
+    const harness = createHarness({
+      userText: USER_TEXT,
+      assistantText: synthesizedRefusal(),
+      durableEntries: [legacy],
+    });
+
+    const result = await runGate(harness);
+
+    // Старая строка не принимается: выполняется новая попытка с инструментами.
+    expect(result.action).toBe("finish");
+    expect(harness.generated).toHaveLength(1);
+    expect(harness.generated[0]?.tools?.map((tool) => tool.name)).toContain("Bash");
+    expect(harness.events[0]?.type).toBe(SessionEventType.ModelRefusal);
+    // Пользователь видит свежий ответ, а не текст из legacy-строки.
+    expect(result.action === "finish" && result.finalText).toBe(FALLBACK_OUTPUT);
+    expect(harness.runtime.logger.info).toHaveBeenCalledWith(
+      "Uncensored takeover retries a pre-tool durable outcome",
+      expect.objectContaining({ event: "uncensored_takeover.legacy_outcome_retried" }),
+    );
+  });
+
+  // Обратная сторона того же правила: когда инструментов в turn-е нет, исполнять нечего,
+  // и legacy-текст остаётся законным терминальным результатом — повторять HTTP бессмысленно.
+  it("still reuses a pre-tool durable outcome when the turn has no tools", async () => {
+    const legacy = buildTakeoverEntry({
+      sessionId: "session-1",
+      taskId: "session-1",
+      itemIndex: 0,
+      itemText: USER_TEXT,
+      agentId: "uncensored-takeover:session-1:0:3333333333333333",
+      terminal: {
+        status: "done",
+        providerId: "mirror-nano-gpt",
+        providerName: "nano-gpt",
+        modelId: "deepseek-uncensored",
+        output: FALLBACK_OUTPUT,
+      },
+      createdAt: 1,
+      updatedAt: 2,
+    });
+    const harness = createHarness({
+      userText: USER_TEXT,
+      assistantText: synthesizedRefusal(),
+      tools: [],
+      durableEntries: [legacy],
+    });
+
+    const result = await runGate(harness);
+
+    expect(result.action).toBe("continue");
+    expect(harness.generated).toHaveLength(0);
     expect(JSON.stringify(harness.addEntries.mock.calls[0]?.[0])).toContain(FALLBACK_OUTPUT);
   });
 

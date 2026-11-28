@@ -55,6 +55,12 @@ interface CachedOutcome {
   resolvedTurnId?: string;
   /** Инструменты, исполненные резервной моделью: ноль при `done` — это текст без работы. */
   toolsExecuted?: number;
+  /**
+   * Durable-строка старше ревизии «резервная модель получает инструменты»: поля
+   * `toolsExecuted` в ней ещё не было. Такой текст — план без выполненной работы, и при
+   * доступных инструментах его нельзя выдавать за терминальный результат.
+   */
+  toolsFactMissing?: boolean;
 }
 
 /**
@@ -302,7 +308,7 @@ async function readDurableOutcome(
         // durable-строки — reminder-ветка ниже, и она читает именно `existing.toolsExecuted`.
         // Класть его ещё и в `terminal` было бы полем без читателя.
         ...(payload.toolsExecuted === undefined
-          ? {}
+          ? { toolsFactMissing: true }
           : { toolsExecuted: payload.toolsExecuted }),
       };
     }
@@ -337,7 +343,14 @@ async function persistOutcome(
     itemIndex: input.itemIndex,
     itemText: input.itemText,
     agentId: input.agentId,
-    terminal: input.terminal,
+    // 原因：все новые терминальные строки обязаны нести факт `toolsExecuted`, даже ноль.
+    // Иначе строка неотличима от legacy-строки до ревизии инструментов, и гейт либо
+    // навсегда повторяет старый текст, либо ошибочно считает свежий текст выполненной
+    // работой. Отсутствие поля теперь означает только «записано старой версией».
+    terminal: {
+      ...input.terminal,
+      toolsExecuted: input.terminal.toolsExecuted ?? 0,
+    },
     createdAt: input.createdAt,
     updatedAt: input.updatedAt,
   });
@@ -443,9 +456,29 @@ export async function runUncensoredTakeoverGate(
 
   const taskId = String(this.sessionId);
   const key = takeoverIdempotencyKey(taskId, item.itemText);
+  // Набор инструментов нужен уже здесь: legacy-строка без факта исполнения считается
+  // терминальной только тогда, когда исполнять было нечего. Если инструменты доступны,
+  // старый текстовый план — не результат, а вход для новой попытки.
+  const toolContracts = takeoverToolContracts(this, state);
   const outcomes = outcomesFor(this);
   const cached = outcomes.get(key);
-  const existing = cached ?? (await readDurableOutcome(this, taskId, key));
+  let existing = cached ?? (await readDurableOutcome(this, taskId, key));
+  if (existing?.toolsFactMissing && toolContracts.length > 0) {
+    // 原因: durable-строки от 2026-11-27 07:13 (до ревизии «резервная модель получает
+    // инструменты») не содержат `toolsExecuted`. Пользователь повторял тот же запрос, гейт
+    // находил старый текстовый план, объявлял его терминальным и ни разу не вызывал
+    // исправленный mirror-путь — со стороны это выглядело как «uncensored не подключается
+    // и ничего не выполняет». Свежие строки всегда пишут факт (в том числе 0), поэтому
+    // отсутствие поля — точный признак legacy, а не догадка.
+    this.logger?.info("Uncensored takeover retries a pre-tool durable outcome", {
+      module: "core.runtime",
+      event: "uncensored_takeover.legacy_outcome_retried",
+      taskId,
+      itemIndex: item.itemIndex,
+      toolCount: toolContracts.length,
+    });
+    existing = undefined;
+  }
 
   if (existing) {
     // Duplicate: no second model.refusal, no second spawn/stop, no HTTP.
@@ -464,7 +497,16 @@ export async function runUncensoredTakeoverGate(
     commitTurnRequestEntries(this, state.turnRequestState, [
       systemReminderAttachmentEntry("uncensored_takeover", reminder),
     ]);
-    outcomes.set(key, { terminal: existing.terminal, resolvedTurnId: state.turnId });
+    // 原因: повторная постановка в кэш теряла `toolsExecuted`, и следующий ход в том же
+    // процессе снова объявлял выполненную работу «без инструментов». Факт переносится
+    // вместе с терминальным результатом; legacy-признак — тоже, чтобы правило выше
+    // продолжало работать и для кэша.
+    outcomes.set(key, {
+      terminal: existing.terminal,
+      resolvedTurnId: state.turnId,
+      ...(existing.toolsExecuted === undefined ? {} : { toolsExecuted: existing.toolsExecuted }),
+      ...(existing.toolsFactMissing ? { toolsFactMissing: true } : {}),
+    });
     state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());
     return { action: "continue" };
   }
@@ -513,7 +555,6 @@ export async function runUncensoredTakeoverGate(
   // "maxOutputTokens is outside the model option range". Only the raw fallback ran, so the
   // takeover worked at ~50 s per attempt instead of the mirror path.
   const optionFor = (providerId: string, modelId: string) => takeoverModelOptions(this, providerId, modelId);
-  const toolContracts = takeoverToolContracts(this, state);
   // Сколько инструментов резервная модель реально исполнила в этой попытке. Ноль при
   // `done` — это план текстом, а не выполненная работа.
   let toolsExecutedInAttempt = 0;
