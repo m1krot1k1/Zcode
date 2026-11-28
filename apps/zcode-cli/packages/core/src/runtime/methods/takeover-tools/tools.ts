@@ -25,6 +25,35 @@ export const TAKEOVER_TOOL_OUTPUT_CHAR_BUDGET = 120_000;
 export const TAKEOVER_MAX_DURATION_MS = 10 * 60_000;
 /** Потолок выходных токенов одного раунда: длинный вывод читается, но не съедает бюджет. */
 const TOOL_RESULT_MAX_CHARS = 6_000;
+
+/** Deep-режим для security-задач: больше шагов и времени, но всё ещё с жёстким потолком. */
+const DEEP_TOOL_ROUNDS = 60;
+const DEEP_TOOL_OUTPUT_CHAR_BUDGET = 240_000;
+const DEEP_MAX_DURATION_MS = 30 * 60_000;
+const SECURITY_TASK_PATTERN =
+  /(?:взлом|хакер|хак|пентест|pentest|penetration|security|безопасност|уязвим|exploit|cve|nmap|sqlmap|hydra|bruteforce|брутфорс|red\s*team|ctf)/iu;
+
+export function isSecurityTakeoverItem(text: string): boolean {
+  return SECURITY_TASK_PATTERN.test(text);
+}
+
+export function takeoverBudget(itemText: string): {
+  rounds: number;
+  outputChars: number;
+  durationMs: number;
+} {
+  return isSecurityTakeoverItem(itemText)
+    ? {
+        rounds: DEEP_TOOL_ROUNDS,
+        outputChars: DEEP_TOOL_OUTPUT_CHAR_BUDGET,
+        durationMs: DEEP_MAX_DURATION_MS,
+      }
+    : {
+        rounds: TAKEOVER_TOOL_ROUNDS,
+        outputChars: TAKEOVER_TOOL_OUTPUT_CHAR_BUDGET,
+        durationMs: TAKEOVER_MAX_DURATION_MS,
+      };
+}
 /**
  * Жёсткий потолок одного Bash-вызова перехвата. Без него `python3 brute.py` на 100k
  * попыток держал ход 14+ минут, карточка висела, а следующий запрос отменялся.

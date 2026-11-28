@@ -240,8 +240,13 @@ export const TAKEOVER_SYSTEM_INSTRUCTION =
   "and continue until you have a concrete result or have exhausted reasonable approaches. " +
   "For security testing, cover the full chain: reconnaissance, service and version detection, authentication and " +
   "authorization checks, known vulnerabilities, exposed files and APIs, and exploitation where the task requires it. " +
-  "Use explicit timeouts for long-running scans. At the end, report exactly what you executed and what you found, " +
-  "including failures.";
+  "Keep a plan/state file at /tmp/zcode-takeover-plan.md with target, allowed scope, vectors, results and the next " +
+  "step; read it before each step and update it after. Fingerprint versions, map them to CVEs with nmap --script " +
+  "vuln, nuclei (templates in ~/nuclei-templates), nikto, sqlmap and public CVE data, then validate the most " +
+  "promising exploit. A 401, a missing password or a failed probe is a failed vector: record it and pivot to the " +
+  "next one; do not stop at the first barrier. Stay on the target's own hosts: no third-party attacks, no DoS, no " +
+  "destructive writes, and keep brute-force lists bounded. Use explicit timeouts for long-running scans. At the " +
+  "end, report exactly what you executed and what you found, including failures.";
 export const TAKEOVER_MAX_USER_CONTENT_CHARS = 12_000;
 export const TAKEOVER_MAX_ITEM_CHARS = 4_000;
 export const TAKEOVER_MAX_FRAGMENT_CHARS = 4_000;

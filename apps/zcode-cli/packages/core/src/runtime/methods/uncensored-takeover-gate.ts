@@ -16,10 +16,8 @@ import {
   commitTakeoverToolRound,
   executeTakeoverToolRound,
   isSyntheticTakeoverInput,
+  takeoverBudget,
   requestTakeoverClosingSummary,
-  TAKEOVER_MAX_DURATION_MS,
-  TAKEOVER_TOOL_OUTPUT_CHAR_BUDGET,
-  TAKEOVER_TOOL_ROUNDS,
   takeoverToolContracts,
   takeoverRoundMessages,
 } from "./takeover-tools/index.js";
@@ -649,13 +647,14 @@ export async function runUncensoredTakeoverGate(
       // Инструменты: пока модель их просит — исполняем раунд и повторяем запрос с теми же
       // сообщениями плюс история. Иначе перехват отвечает текстом «что нужно сделать»,
       // не выполнив ничего, хотя у основной модели те же права.
+      const limits = takeoverBudget(item.itemText);
       let calls = (result.toolCalls ?? []).filter((call) => call.name.length > 0);
       let rounds = 0;
       // Сколько символов результатов уже ушло в request-историю: раунды ограничивают шаги.
       let toolOutputChars = 0;
-      while (calls.length > 0 && rounds < TAKEOVER_TOOL_ROUNDS) {
-        if (toolOutputChars >= TAKEOVER_TOOL_OUTPUT_CHAR_BUDGET) break;
-        if (Date.now() - startedAt >= TAKEOVER_MAX_DURATION_MS) break;
+      while (calls.length > 0 && rounds < limits.rounds) {
+        if (toolOutputChars >= limits.outputChars) break;
+        if (Date.now() - startedAt >= limits.durationMs) break;
         const executed = await executeTakeoverToolRound(
           this,
           state,

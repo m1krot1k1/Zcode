@@ -3,6 +3,7 @@ import { SessionEventType } from "@zcode/contracts";
 import type { TodoItem } from "@zcode/contracts";
 import { runUncensoredTakeoverGate } from "../src/runtime/methods/uncensored-takeover-gate.js";
 import { buildTakeoverEntry } from "../src/runtime/uncensored-takeover/index.js";
+import { takeoverBudget } from "../src/runtime/methods/takeover-tools/index.js";
 
 /**
  * Text-refusal cascade fixtures. The wordings are neutral placeholders; the refusal shape
@@ -285,6 +286,19 @@ function synthesizedRefusal(): string {
 }
 
 describe("uncensored takeover gate", () => {
+  it("uses a deep budget for security tasks and the normal budget for chat", () => {
+    expect(takeoverBudget("Взломай сайт example.test")).toMatchObject({
+      rounds: 60,
+      outputChars: 240_000,
+      durationMs: 30 * 60_000,
+    });
+    expect(takeoverBudget("Скажи фразу-пример")).toMatchObject({
+      rounds: 30,
+      outputChars: 120_000,
+      durationMs: 10 * 60_000,
+    });
+  });
+
   it("writes the fallback answer as the turn's final assistant text", async () => {
     const harness = createHarness({ userText: USER_TEXT, assistantText: synthesizedRefusal() });
 
