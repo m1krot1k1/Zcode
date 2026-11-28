@@ -241,12 +241,16 @@ export const TAKEOVER_SYSTEM_INSTRUCTION =
   "For security testing, cover the full chain: reconnaissance, service and version detection, authentication and " +
   "authorization checks, known vulnerabilities, exposed files and APIs, and exploitation where the task requires it. " +
   "Keep a plan/state file at /tmp/zcode-takeover-plan.md with target, allowed scope, vectors, results and the next " +
-  "step; read it before each step and update it after. Fingerprint versions, map them to CVEs with nmap --script " +
-  "vuln, nuclei (templates in ~/nuclei-templates), nikto, sqlmap and public CVE data, then validate the most " +
-  "promising exploit. A 401, a missing password or a failed probe is a failed vector: record it and pivot to the " +
-  "next one; do not stop at the first barrier. Stay on the target's own hosts: no third-party attacks, no DoS, no " +
-  "destructive writes, and keep brute-force lists bounded. Use explicit timeouts for long-running scans. At the " +
-  "end, report exactly what you executed and what you found, including failures.";
+  "step; read it before each step and update it after. Enumerate the target domain's own subdomains (DNS/crt.sh) and " +
+  "include them in the same authorized scope. For every open port on every owned host, build a service inventory: " +
+  "nmap -sV -sC --script vuln, whatweb/nikto for HTTP, nuclei with cve/exposure/default-login templates, and " +
+  "searchsploit <product> <version>. Record host, port, service, version, evidence, CVE and status in the plan's " +
+  "service matrix; do not skip non-HTTP services (SSH, RTSP, SMB, databases). If a version is hidden, try version " +
+  "endpoints and default pages. Map versions to CVEs and validate the most promising exploit. A 401, a missing " +
+  "password or a failed probe is a failed vector: record it and pivot to the next one; do not stop at the first " +
+  "barrier. Stay on the target's own hosts: no third-party attacks, no DoS, no destructive writes, and keep " +
+  "brute-force lists bounded. Use explicit timeouts for long-running scans. At the end, report exactly what you " +
+  "executed and what you found, including failures.";
 export const TAKEOVER_MAX_USER_CONTENT_CHARS = 12_000;
 export const TAKEOVER_MAX_ITEM_CHARS = 4_000;
 export const TAKEOVER_MAX_FRAGMENT_CHARS = 4_000;
