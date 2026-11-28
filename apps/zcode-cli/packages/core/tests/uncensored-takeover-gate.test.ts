@@ -463,6 +463,13 @@ describe("uncensored takeover gate", () => {
     // Второй запрос несёт историю раунда: вызов и результат инструмента.
     const roles = harness.generated[1]?.messages.map((message) => message.role);
     expect(roles).toEqual(expect.arrayContaining(["assistant", "tool"]));
+    // Live-activity: карточка получает команду до запуска и её статус после.
+    const activity = harness.events
+      .filter((event) => event.type === SessionEventType.SubagentMessage)
+      .map((event) => String(event.payload.text))
+      .join("\n");
+    expect(activity).toContain("▶ Bash");
+    expect(activity).toContain("✓ Bash");
     expect(result).toMatchObject({ action: "finish", finalText: FALLBACK_OUTPUT });
   });
 

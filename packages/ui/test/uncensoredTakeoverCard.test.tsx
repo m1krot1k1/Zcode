@@ -33,6 +33,7 @@ const CHAT_KEYS = [
   "chat.uncensoredTakeover.model",
   "chat.uncensoredTakeover.reason",
   "chat.uncensoredTakeover.output",
+  "chat.uncensoredTakeover.activity",
   "chat.uncensoredTakeover.status.running",
   "chat.uncensoredTakeover.status.done",
   "chat.uncensoredTakeover.status.refused",
@@ -69,12 +70,19 @@ function takeover(overrides: Partial<UncensoredTakeover> = {}): UncensoredTakeov
   };
 }
 
-function renderCard(payload: UncensoredTakeover, locale: "en-US" | "zh-CN" = "en-US") {
+function renderCard(
+  payload: UncensoredTakeover,
+  locale: "en-US" | "zh-CN" = "en-US",
+  activity?: string,
+) {
   return render(
     createElement(
       ZCodeIntlProvider,
       { initialLocale: locale },
-      createElement(UncensoredTakeoverCard, { takeover: payload }),
+      createElement(UncensoredTakeoverCard, {
+        takeover: payload,
+        ...(activity ? { activity } : {}),
+      }),
     ),
   );
 }
@@ -118,9 +126,26 @@ describe("UncensoredTakeoverCard content", () => {
     expect(screen.getByTestId("uncensored-takeover-output").textContent).toBe(
       "The failing test now passes.",
     );
-    expect(screen.getByTestId("uncensored-takeover-card").getAttribute("data-takeover-status")).toBe(
-      "done",
+    expect(
+      screen.getByTestId("uncensored-takeover-card").getAttribute("data-takeover-status"),
+    ).toBe("done");
+  });
+
+  it("shows live tool activity while running and hides it after completion", () => {
+    renderCard(
+      takeover({ status: "running", output: "" }),
+      "en-US",
+      "▶ Bash: nmap -sV 176.214.77.236\n✓ Bash: ok (123 chars)",
     );
+
+    expect(screen.getByText("Activity")).toBeTruthy();
+    expect(screen.getByTestId("uncensored-takeover-activity").textContent).toContain(
+      "nmap -sV 176.214.77.236",
+    );
+
+    cleanup();
+    renderCard(takeover({ status: "done" }), "en-US", "old activity");
+    expect(screen.queryByTestId("uncensored-takeover-activity")).toBeNull();
   });
 
   it("localizes the card through the active chat catalog", () => {
@@ -150,14 +175,10 @@ describe("UncensoredTakeoverCard content", () => {
   });
 
   it("shows an explicit no-enabled-models hint without an empty output block", () => {
-    renderCard(
-      takeover({ modelId: null, status: "no-enabled-models", output: "" }),
-    );
+    renderCard(takeover({ modelId: null, status: "no-enabled-models", output: "" }));
 
     expect(screen.getByText("No enabled models")).toBeTruthy();
-    expect(
-      screen.getByText("Enable at least one fallback model in settings."),
-    ).toBeTruthy();
+    expect(screen.getByText("Enable at least one fallback model in settings.")).toBeTruthy();
     expect(screen.queryByTestId("uncensored-takeover-output")).toBeNull();
   });
 });

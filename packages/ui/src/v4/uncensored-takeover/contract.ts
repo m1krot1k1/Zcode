@@ -34,6 +34,7 @@ export interface UncensoredTakeoverCardLabels {
   modelLine: string;
   reasonLine: string;
   outputLabel: string;
+  activityLabel: string;
   statusLabel: string;
   noEnabledModelsHint: string;
 }
@@ -41,6 +42,11 @@ export interface UncensoredTakeoverCardLabels {
 /** Read-only card props. Rendering is a pure function of the row facts and labels. */
 export interface UncensoredTakeoverCardProps {
   takeover: UncensoredTakeover;
+  /**
+   * Live tool/activity log while the takeover is running. Stored in the subagent row's
+   * `summaryText` and updated by `SubagentMessage`; the card is still a pure projection.
+   */
+  activity?: string;
   /** Pre-formatted overrides; omitted entries resolve from the active locale. */
   labels?: Partial<UncensoredTakeoverCardLabels>;
   className?: string;
