@@ -7789,7 +7789,6 @@
   "chat.uncensoredTakeover.provider": "Провайдер: {provider}",
   "chat.uncensoredTakeover.reason": "Причина: {reason}",
   "chat.uncensoredTakeover.output": "Вывод",
-  "chat.uncensoredTakeover.activity": "Ход работы",
   "chat.uncensoredTakeover.status.running": "Выполняется",
   "chat.uncensoredTakeover.status.done": "Завершено",
   "chat.uncensoredTakeover.status.refused": "Отказ",

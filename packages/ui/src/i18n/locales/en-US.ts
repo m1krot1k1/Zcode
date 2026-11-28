@@ -9079,7 +9079,6 @@ const enUS: Record<string, string> = {
   "chat.uncensoredTakeover.provider": "Provider: {provider}",
   "chat.uncensoredTakeover.reason": "Reason: {reason}",
   "chat.uncensoredTakeover.output": "Output",
-  "chat.uncensoredTakeover.activity": "Activity",
   "chat.uncensoredTakeover.status.running": "Running",
   "chat.uncensoredTakeover.status.done": "Completed",
   "chat.uncensoredTakeover.status.refused": "Refused",

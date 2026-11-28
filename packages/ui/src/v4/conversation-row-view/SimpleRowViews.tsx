@@ -85,7 +85,7 @@ export const SubagentRowView = memo(function SubagentRowView({ row }: { row: Sub
   if (row.takeover) {
     return (
       <RowShell rowId={row.rowId}>
-        <UncensoredTakeoverCard takeover={row.takeover} activity={row.summaryText} />
+        <UncensoredTakeoverCard takeover={row.takeover} />
       </RowShell>
     );
   }

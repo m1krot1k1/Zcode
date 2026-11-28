@@ -8587,7 +8587,6 @@ const zhCN: Record<string, string> = {
   "chat.uncensoredTakeover.provider": "提供方：{provider}",
   "chat.uncensoredTakeover.reason": "原因：{reason}",
   "chat.uncensoredTakeover.output": "输出",
-  "chat.uncensoredTakeover.activity": "执行记录",
   "chat.uncensoredTakeover.status.running": "运行中",
   "chat.uncensoredTakeover.status.done": "已完成",
   "chat.uncensoredTakeover.status.refused": "被拒绝",

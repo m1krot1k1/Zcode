@@ -36,7 +36,6 @@ function statusLiveRole(status: UncensoredTakeoverStatus): "status" | "alert" | 
 /** 纯展示：只读 takeover 事实；无请求、无 store 写入、无第二份状态。 */
 export function UncensoredTakeoverCard({
   takeover,
-  activity,
   labels,
   className,
 }: UncensoredTakeoverCardProps) {
@@ -71,8 +70,6 @@ export function UncensoredTakeoverCard({
         : ""),
     outputLabel:
       labels?.outputLabel ?? intl.formatMessage({ id: "chat.uncensoredTakeover.output" }),
-    activityLabel:
-      labels?.activityLabel ?? intl.formatMessage({ id: "chat.uncensoredTakeover.activity" }),
     statusLabel:
       labels?.statusLabel ?? intl.formatMessage({ id: STATUS_MESSAGE_IDS[takeover.status] }),
     noEnabledModelsHint:
@@ -82,7 +79,6 @@ export function UncensoredTakeoverCard({
   const liveRole = statusLiveRole(takeover.status);
   const showNoEnabledModelsHint = takeover.status === "no-enabled-models";
   const showOutput = takeover.output.length > 0;
-  const showActivity = takeover.status === "running" && (activity?.trim().length ?? 0) > 0;
 
   return (
     <section
@@ -131,23 +127,6 @@ export function UncensoredTakeoverCard({
         <p className="mt-1 min-w-0 break-words wrap-anywhere text-ui-sm text-foreground-subtle">
           {resolvedLabels.reasonLine}
         </p>
-      ) : null}
-
-      {showActivity ? (
-        <div className="mt-3 min-w-0">
-          <h4 className="text-ui-sm font-medium text-foreground-subtle">
-            {resolvedLabels.activityLabel}
-          </h4>
-          <div
-            role="log"
-            aria-live="polite"
-            tabIndex={0}
-            data-testid="uncensored-takeover-activity"
-            className="mt-1 max-h-32 min-w-0 overflow-auto overscroll-contain rounded-lg border border-border bg-surface p-2 font-mono text-ui-sm whitespace-pre-wrap break-words wrap-anywhere text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary focus-visible:outline-none"
-          >
-            {activity}
-          </div>
-        </div>
       ) : null}
 
       {showNoEnabledModelsHint ? (

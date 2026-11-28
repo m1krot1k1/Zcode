@@ -14,7 +14,7 @@ import { recordModelHistoryRound, type RegularTurnLoopState } from "./turn-loop-
 import { isModelSelectionError, isToolsRejection } from "../uncensored-takeover/index.js";
 import {
   commitTakeoverToolRound,
-  executeTakeoverToolRound,
+  executeTakeoverToolCall,
   requestTakeoverClosingSummary,
   TAKEOVER_TOOL_OUTPUT_CHAR_BUDGET,
   TAKEOVER_TOOL_ROUNDS,
@@ -655,7 +655,9 @@ export async function runUncensoredTakeoverGate(
       let toolOutputChars = 0;
       while (calls.length > 0 && rounds < TAKEOVER_TOOL_ROUNDS) {
         if (toolOutputChars >= TAKEOVER_TOOL_OUTPUT_CHAR_BUDGET) break;
-        const executed = await executeTakeoverToolRound(this, state, agentId, calls);
+        const executed = await Promise.all(
+          calls.map((call) => executeTakeoverToolCall(this, state, call)),
+        );
         // Раунд сначала фиксируется в истории: после этого выполненная работа уже
         // существует как факт, даже если следующий запрос упадёт.
         commitTakeoverToolRound(this, state, result, calls, executed);

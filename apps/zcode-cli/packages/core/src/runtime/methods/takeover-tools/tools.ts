@@ -1,9 +1,4 @@
-import {
-  SessionEventType,
-  type ModelInputMessage,
-  type ModelToolCall,
-  type ModelToolContract,
-} from "@zcode/contracts";
+import type { ModelInputMessage, ModelToolCall, ModelToolContract } from "@zcode/contracts";
 import { createRuntimeAssistantEntry, createRuntimeToolResultEntry } from "../../../agent/message-history.js";
 import { modelMessageContentToText } from "../../deps.js";
 import { modelContentForToolResult } from "../../helpers/index.js";
@@ -23,74 +18,6 @@ export const TAKEOVER_TOOL_ROUNDS = 30;
 export const TAKEOVER_TOOL_OUTPUT_CHAR_BUDGET = 120_000;
 /** Потолок выходных токенов одного раунда: длинный вывод читается, но не съедает бюджет. */
 const TOOL_RESULT_MAX_CHARS = 6_000;
-
-/** Строка live-activity для карточки перехвата: команда до запуска, статус после. */
-export function formatTakeoverToolActivity(
-  calls: readonly ModelToolCall[],
-  results?: readonly ExecutedToolCall[],
-): string {
-  if (results) {
-    return results
-      .map(
-        (item) =>
-          `${item.isError ? "✗" : "✓"} ${item.toolName}: ${
-            item.isError ? "error" : "ok"
-          } (${item.content.length} chars)`,
-      )
-      .join("\n");
-  }
-  return calls
-    .map((call) => {
-      const input = call.input as Record<string, unknown>;
-      const raw = typeof input.command === "string" ? input.command : JSON.stringify(input);
-      return `▶ ${call.name}: ${raw.replace(/\s+/gu, " ").slice(0, 180)}`;
-    })
-    .join("\n");
-}
-
-/**
- * Пишет live-activity в SubagentMessage: projection складывает её в `summaryText`
- * takeover-строки, а карточка показывает, что именно выполняется сейчас. Без этого
- * пользователь видел только спиннер на много минут (hydra/nmap) и считал, что работа
- * не идёт.
- */
-export async function appendTakeoverToolActivity(
-  runtime: AgentRuntimeInternal,
-  state: RegularTurnLoopState,
-  agentId: string,
-  text: string,
-): Promise<void> {
-  const event = runtime.createEvent(
-    SessionEventType.SubagentMessage,
-    {
-      agentId,
-      text: `\n${text}`,
-    },
-    state.turnTraceContext,
-  );
-  await runtime.appendEvent(event, state.turnTraceContext);
-  state.events.push(event);
-}
-
-/** Один раунд исполнения с live-activity до и после: команда и её статус. */
-export async function executeTakeoverToolRound(
-  runtime: AgentRuntimeInternal,
-  state: RegularTurnLoopState,
-  agentId: string,
-  calls: readonly ModelToolCall[],
-): Promise<ExecutedToolCall[]> {
-  await appendTakeoverToolActivity(runtime, state, agentId, formatTakeoverToolActivity(calls));
-  const executed = await Promise.all(
-    calls.map((call) => executeTakeoverToolCall(runtime, state, call)),
-  );
-  await appendTakeoverToolActivity(
-    runtime,
-    state,
-    agentId,
-    formatTakeoverToolActivity(calls, executed),
-  );
-  return executed;
-}
 
 /**
  * Финальный запрос после исчерпания раундов/бюджета. Инструменты уже выполнены, но
