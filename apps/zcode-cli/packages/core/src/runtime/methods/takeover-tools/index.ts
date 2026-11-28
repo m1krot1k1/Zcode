@@ -3,6 +3,7 @@ export {
   commitTakeoverToolRound,
   executeTakeoverToolCall,
   requestTakeoverClosingSummary,
+  TAKEOVER_MAX_DURATION_MS,
   TAKEOVER_TOOL_OUTPUT_CHAR_BUDGET,
   TAKEOVER_TOOL_ROUNDS,
   takeoverRoundMessages,

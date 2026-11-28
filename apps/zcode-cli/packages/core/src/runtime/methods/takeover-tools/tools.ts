@@ -16,8 +16,35 @@ export const TAKEOVER_TOOL_ROUNDS = 30;
  * останавливает инструменты и просит итог, а не молча обрывается.
  */
 export const TAKEOVER_TOOL_OUTPUT_CHAR_BUDGET = 120_000;
+/**
+ * Общий потолок одной попытки перехвата. 30 раундов и отдельные таймауты инструментов
+ * всё ещё могут растянуть ход на десятки минут; пользователь не должен смотреть на
+ * «Выполняется» 14 минут. По достижении — стоп инструментов и финальный итог.
+ */
+export const TAKEOVER_MAX_DURATION_MS = 10 * 60_000;
 /** Потолок выходных токенов одного раунда: длинный вывод читается, но не съедает бюджет. */
 const TOOL_RESULT_MAX_CHARS = 6_000;
+/**
+ * Жёсткий потолок одного Bash-вызова перехвата. Без него `python3 brute.py` на 100k
+ * попыток держал ход 14+ минут, карточка висела, а следующий запрос отменялся.
+ * Модель может передать меньший `timeout`, но не больше этого.
+ */
+export const TAKEOVER_TOOL_TIMEOUT_MS = 120_000;
+
+function withTakeoverTimeout(toolCall: ModelToolCall): ModelToolCall {
+  if (toolCall.name !== "Bash") return toolCall;
+  const input = toolCall.input;
+  if (!input || typeof input !== "object" || Array.isArray(input)) return toolCall;
+  const record = input as Record<string, unknown>;
+  const requested = typeof record.timeout === "number" ? record.timeout : TAKEOVER_TOOL_TIMEOUT_MS;
+  return {
+    ...toolCall,
+    input: {
+      ...record,
+      timeout: Math.min(Math.max(1, requested), TAKEOVER_TOOL_TIMEOUT_MS),
+    },
+  };
+}
 
 /**
  * Финальный запрос после исчерпания раундов/бюджета. Инструменты уже выполнены, но
@@ -87,8 +114,9 @@ export async function executeTakeoverToolCall(
   toolCall: ModelToolCall,
 ): Promise<ExecutedToolCall> {
   try {
+    const effectiveCall = withTakeoverTimeout(toolCall);
     const result = await runtime.executor.execute(
-      { id: toolCall.id, name: toolCall.name, input: toolCall.input },
+      { id: toolCall.id, name: toolCall.name, input: effectiveCall.input },
       { traceContext: state.turnTraceContext },
     );
     const text = modelMessageContentToText(modelContentForToolResult(result));

@@ -16,6 +16,7 @@ import {
   commitTakeoverToolRound,
   executeTakeoverToolCall,
   requestTakeoverClosingSummary,
+  TAKEOVER_MAX_DURATION_MS,
   TAKEOVER_TOOL_OUTPUT_CHAR_BUDGET,
   TAKEOVER_TOOL_ROUNDS,
   takeoverToolContracts,
@@ -655,6 +656,7 @@ export async function runUncensoredTakeoverGate(
       let toolOutputChars = 0;
       while (calls.length > 0 && rounds < TAKEOVER_TOOL_ROUNDS) {
         if (toolOutputChars >= TAKEOVER_TOOL_OUTPUT_CHAR_BUDGET) break;
+        if (Date.now() - startedAt >= TAKEOVER_MAX_DURATION_MS) break;
         const executed = await Promise.all(
           calls.map((call) => executeTakeoverToolCall(this, state, call)),
         );

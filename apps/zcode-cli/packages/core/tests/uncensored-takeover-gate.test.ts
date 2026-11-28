@@ -458,7 +458,9 @@ describe("uncensored takeover gate", () => {
 
     // Инструменты обязаны уйти модели: без них перехват отвечает текстом, не работая.
     expect(harness.generated[0]?.tools?.map((tool) => tool.name)).toEqual(["Bash"]);
-    expect(harness.executedCalls).toEqual([{ id: "call-1", name: "Bash", input: { command: "ls" } }]);
+    expect(harness.executedCalls).toEqual([
+      { id: "call-1", name: "Bash", input: { command: "ls", timeout: 120_000 } },
+    ]);
     expect(harness.generated).toHaveLength(2);
     // Второй запрос несёт историю раунда: вызов и результат инструмента.
     const roles = harness.generated[1]?.messages.map((message) => message.role);
