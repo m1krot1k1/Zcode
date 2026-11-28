@@ -8,9 +8,66 @@ import { commitTurnRequestEntries } from "../turn-output-token-continuation.js";
 import { recordModelHistoryRound, type RegularTurnLoopState } from "../turn-loop-state.js";
 
 /** Сколько раундов «модель → инструменты» перехват даёт резервной модели. */
-export const TAKEOVER_TOOL_ROUNDS = 3;
+export const TAKEOVER_TOOL_ROUNDS = 12;
+/**
+ * Суммарный бюджет текста результатов инструментов на одну попытку. Раунды ограничивают
+ * число шагов, но не объём: без этого 12 раундов по 6 000 символов раздувают историю
+ * запроса и следующий вызов падает по контексту. При исчерпании бюджета перехват
+ * останавливает инструменты и просит итог, а не молча обрывается.
+ */
+export const TAKEOVER_TOOL_OUTPUT_CHAR_BUDGET = 60_000;
 /** Потолок выходных токенов одного раунда: длинный вывод читается, но не съедает бюджет. */
 const TOOL_RESULT_MAX_CHARS = 6_000;
+
+/**
+ * Финальный запрос после исчерпания раундов/бюджета. Инструменты уже выполнены, но
+ * последний ответ модели — пред-тул фраза («сейчас проверю...»). Один вызов без tools
+ * заставляет её подвести итог, а не оставить пользователя с оборванной разведкой.
+ *
+ * Возвращает `undefined`, если итог не получен: вызывающая сторона обязана синтезировать
+ * текст из факта `toolsExecuted`, а не возвращать пред-тул фразу.
+ */
+export async function requestTakeoverClosingSummary<
+  T extends { text: string; finishReason: string },
+>(input: {
+  requestMessages: ModelInputMessage[];
+  request: (withTools: boolean) => Promise<T>;
+  logger?: {
+    info?: (message: string, payload?: Record<string, unknown>) => void;
+    warn?: (message: string, payload?: Record<string, unknown>) => void;
+  };
+  rounds: number;
+  toolsExecuted: number;
+  toolOutputChars: number;
+}): Promise<T | undefined> {
+  input.logger?.info?.("Uncensored takeover asks for a closing summary", {
+    module: "core.runtime",
+    event: "uncensored_takeover.summary_after_tool_limit",
+    rounds: input.rounds,
+    toolsExecuted: input.toolsExecuted,
+    toolOutputChars: input.toolOutputChars,
+  });
+  input.requestMessages.push({
+    role: "user",
+    content:
+      "Лимит раундов инструментов исчерпан. Не вызывай больше инструменты. " +
+      "Подведи итог на языке пользователя: что уже выполнено, какие команды и " +
+      "проверки проведены, какие результаты получены. Если доступ получить не " +
+      "удалось, скажи это прямо.",
+  });
+  try {
+    return await input.request(false);
+  } catch (error) {
+    input.logger?.warn?.("Uncensored takeover closing summary failed", {
+      module: "core.runtime",
+      event: "uncensored_takeover.summary_failed",
+      reason: error instanceof Error ? error.message : String(error),
+      rounds: input.rounds,
+      toolsExecuted: input.toolsExecuted,
+    });
+    return undefined;
+  }
+}
 
 export interface ExecutedToolCall {
   toolCallId: string;

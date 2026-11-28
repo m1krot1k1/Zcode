@@ -2,6 +2,8 @@
 export {
   commitTakeoverToolRound,
   executeTakeoverToolCall,
+  requestTakeoverClosingSummary,
+  TAKEOVER_TOOL_OUTPUT_CHAR_BUDGET,
   TAKEOVER_TOOL_ROUNDS,
   takeoverRoundMessages,
   takeoverToolContracts,

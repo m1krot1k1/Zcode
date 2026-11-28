@@ -35,10 +35,14 @@ interface HarnessOptions {
   generateToolRounds?: number;
   /**
    * Модель просит инструмент КАЖДЫЙ запрос и никогда не пишет закрывающего текста.
-   * Это и есть реальное исчерпание `TAKEOVER_TOOL_ROUNDS`: последний ответ несёт
-   * `finish_reason: "tool_calls"` и `content: ""`.
+   * После лимита гейт делает финальный запрос без tools; этот тест может вернуть
+   * итог или упасть (`summaryThrows`), чтобы проверить обе ветки.
    */
   exhaustToolRounds?: boolean;
+  /** Финальный запрос итога падает: проверяем синтезированный текст о выполненной работе. */
+  summaryThrows?: boolean;
+  /** Текст закрывающего итога после лимита раундов. */
+  summaryText?: string;
   providers?: unknown[];
   /** Объявленный факт поддержки tools; `undefined` — факта нет (не «нет способности»). */
   supportsToolCall?: boolean;
@@ -191,6 +195,14 @@ function createHarness(options: HarnessOptions) {
       // текста. Гейт выходит по счётчику раундов, оставляя непустые `toolCalls` и пустой
       // `text` — ровно та форма, на которой ломался рендер.
       if (options.exhaustToolRounds) {
+        // Финальный запрос после лимита идёт без tools: здесь модель обязана дать итог.
+        if ((input.tools?.length ?? 0) === 0) {
+          if (options.summaryThrows) throw new Error("summary unavailable");
+          return {
+            text: options.summaryText ?? "Итог: инструменты отработали, доступ не получен.",
+            finishReason: "stop",
+          };
+        }
         return {
           text: "",
           finishReason: "tool_calls",
@@ -517,6 +529,8 @@ describe("uncensored takeover gate", () => {
       userText: USER_TEXT,
       assistantText: synthesizedRefusal(),
       exhaustToolRounds: true,
+      // Закрывающий итог не получился — проверяем именно синтезированный текст.
+      summaryThrows: true,
     });
 
     const result = await runGate(harness);
@@ -527,11 +541,59 @@ describe("uncensored takeover gate", () => {
     expect(finalText).not.toContain("did not produce an answer");
     expect(finalText).not.toContain("empty-response");
     // Назван факт: сколько инструментов реально отработало.
-    expect(finalText).toContain("3 tool call");
+    expect(finalText).toContain("12 tool call");
     // И указание не повторять уже сделанное — иначе основная модель удвоит побочный эффект.
     expect(finalText).toContain("do not repeat");
     // Ни одного запроса в raw-HTTP: работа уже сделана гейтом.
     expect(harness.fetchCalls).toHaveLength(0);
+  });
+
+  // РЕГРЕССИЯ (живой баг 2026-11-28): перехват упирался в 3 раунда и возвращал
+  // пред-тул фразу «сейчас проверю...» как финальный ответ. Пользователь видел
+  // оборванную разведку и считал, что взлом не начался. После лимита гейт обязан
+  // запросить закрывающий итог без tools; этот тест фиксирует именно его.
+  // РЕГРЕССИЯ (живой баг 2026-11-28, 20:36): 60-секундный таймаут создавался один раз
+  // на весь `generate` и истекал во время 9-го раунда Bash. Следующий model request
+  // отменялся мгновенно, и перехват обрывался на 14 инструментах. Таймаут обязан быть
+  // у каждого HTTP-запроса свой. Мутация: вернуть `AbortSignal.timeout` наружу — счётчик
+  // падает до 1, тест краснеет.
+  it("даёт каждому раунду собственный таймаут, а не один на весь перехват", async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    const before = timeoutSpy.mock.calls.length;
+    try {
+      const harness = createHarness({
+        userText: USER_TEXT,
+        assistantText: synthesizedRefusal(),
+        exhaustToolRounds: true,
+        summaryText: "Итог.",
+      });
+
+      await runGate(harness);
+
+      expect(timeoutSpy.mock.calls.length - before).toBeGreaterThanOrEqual(12);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
+  it("просит закрывающий итог после лимита раундов вместо пред-тул фразы", async () => {
+    const harness = createHarness({
+      userText: USER_TEXT,
+      assistantText: synthesizedRefusal(),
+      exhaustToolRounds: true,
+      summaryText: "Итог: проверены заголовки, TLS и пути; доступ не получен.",
+    });
+
+    const result = await runGate(harness);
+
+    expect(result.action).toBe("finish");
+    const finalText = harness.persistedParts[0]?.part.text as string;
+    expect(finalText).toBe("Итог: проверены заголовки, TLS и пути; доступ не получен.");
+    const lastRequest = harness.generated.at(-1);
+    expect(lastRequest?.tools).toBeUndefined();
+    expect(lastRequest?.messages.at(-1)?.content).toContain("Лимит раундов инструментов");
+    // Инструменты реально исполнялись до итога, и их число сохранено.
+    expect(harness.executedCalls).toHaveLength(12);
   });
 
   it("shows an explicit error text for an empty fallback answer", async () => {

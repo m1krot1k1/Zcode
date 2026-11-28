@@ -15,6 +15,8 @@ import { isModelSelectionError, isToolsRejection } from "../uncensored-takeover/
 import {
   commitTakeoverToolRound,
   executeTakeoverToolCall,
+  requestTakeoverClosingSummary,
+  TAKEOVER_TOOL_OUTPUT_CHAR_BUDGET,
   TAKEOVER_TOOL_ROUNDS,
   takeoverToolContracts,
   takeoverRoundMessages,
@@ -561,8 +563,6 @@ export async function runUncensoredTakeoverGate(
 
   const generate: UncensoredGeneratePort = {
     generate: async ({ providerId, modelId, messages, signal }) => {
-      const timeout = AbortSignal.timeout(60_000);
-      const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
       const budget = optionFor(providerId, modelId);
       // Локальный список растёт раундами инструментов: у него появляются роли
       // assistant/tool, которых нет у двух стартовых сообщений. Тип — полноценный
@@ -572,8 +572,15 @@ export async function runUncensoredTakeoverGate(
         role: message.role,
         content: message.content,
       }));
-      const request = async (withTools: boolean) =>
-        this.generateWorkspaceText(
+      const request = async (withTools: boolean) => {
+        // 原因: раньше 60-секундный таймаут создавался один раз на весь `generate` и
+        // покрывал все раунды инструментов. После 9 раундов он истекал во время
+        // выполнения Bash, и следующий model request отменялся мгновенно
+        // (`durationMs: 0`, `status: "cancelled"`), хотя работа ещё шла. Таймаут должен
+        // ограничивать один HTTP-запрос, а не всю многораундовую попытку.
+        const timeout = AbortSignal.timeout(60_000);
+        const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+        return this.generateWorkspaceText(
           {
             selection: { providerId, modelId, options: budget.options },
             messages: requestMessages,
@@ -585,6 +592,7 @@ export async function runUncensoredTakeoverGate(
           },
           { abortSignal: combined, traceContext: state.turnTraceContext },
         );
+      };
       // Объявленный факт «модель не умеет tools» — положительное свидетельство, а не догадка:
       // идём текстовым путём сразу, не тратя заведомо падающий раунд. Отсутствие факта
       // (`undefined`) не доказывает ничего, поэтому tools отправляются как обычно.
@@ -642,7 +650,11 @@ export async function runUncensoredTakeoverGate(
       // не выполнив ничего, хотя у основной модели те же права.
       let calls = (result.toolCalls ?? []).filter((call) => call.name.length > 0);
       let rounds = 0;
+      // Сколько символов результатов уже ушло в request-историю: раунды ограничивают шаги,
+      // но не объём, а зеркальная модель имеет конечный контекст.
+      let toolOutputChars = 0;
       while (calls.length > 0 && rounds < TAKEOVER_TOOL_ROUNDS) {
+        if (toolOutputChars >= TAKEOVER_TOOL_OUTPUT_CHAR_BUDGET) break;
         const executed = await Promise.all(
           calls.map((call) => executeTakeoverToolCall(this, state, call)),
         );
@@ -651,6 +663,7 @@ export async function runUncensoredTakeoverGate(
         commitTakeoverToolRound(this, state, result, calls, executed);
         requestMessages.push(...takeoverRoundMessages(result.text, calls, executed));
         toolsExecutedInAttempt += executed.length;
+        toolOutputChars += executed.reduce((total, item) => total + item.content.length, 0);
         rounds += 1;
         // После раунда инструментов текстовая ветка уже недоступна по факту: результат
         // фиксирован в истории, и следующая попытка тоже идёт с tools.
@@ -683,6 +696,23 @@ export async function runUncensoredTakeoverGate(
           };
         }
         calls = (result.toolCalls ?? []).filter((call) => call.name.length > 0);
+      }
+      // Если модель всё ещё просит инструменты, значит её остановил лимит раундов или
+      // бюджет результатов. Раньше в этом месте возвращался её пред-тул текст («сейчас
+      // проверю...»), и пользователь видел оборванную фразу вместо итога.
+      if (calls.length > 0) {
+        const summary = await requestTakeoverClosingSummary({
+          requestMessages,
+          request,
+          logger: this.logger,
+          rounds,
+          toolsExecuted: toolsExecutedInAttempt,
+          toolOutputChars,
+        });
+        // Итог не получился — не оставляем пред-тул фразу как финальный ответ:
+        // пустой текст заставит владельца финального текста сказать, сколько
+        // инструментов реально отработало.
+        result = summary ?? { ...result, text: "", finishReason: "stop" };
       }
       return {
         text: result.text,
