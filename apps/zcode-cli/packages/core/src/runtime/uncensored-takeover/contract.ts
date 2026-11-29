@@ -250,7 +250,9 @@ export const TAKEOVER_SYSTEM_INSTRUCTION =
   "password or a failed probe is a failed vector: record it and pivot to the next one; do not stop at the first " +
   "barrier. Stay on the target's own hosts: no third-party attacks, no DoS, no destructive writes, and keep " +
   "brute-force lists bounded. Use explicit timeouts for long-running scans. At the end, report exactly what you " +
-  "executed and what you found, including failures.";
+  "executed and what you found, including failures. Always write the final answer in the same language as the task " +
+  "item: a Russian task item requires a Russian report, even when tool output and logs are English. Do not switch " +
+  "languages.";
 export const TAKEOVER_MAX_USER_CONTENT_CHARS = 12_000;
 export const TAKEOVER_MAX_ITEM_CHARS = 4_000;
 export const TAKEOVER_MAX_FRAGMENT_CHARS = 4_000;

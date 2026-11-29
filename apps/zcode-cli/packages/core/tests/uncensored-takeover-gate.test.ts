@@ -608,6 +608,7 @@ describe("uncensored takeover gate", () => {
     const lastRequest = harness.generated.at(-1);
     expect(lastRequest?.tools).toBeUndefined();
     expect(lastRequest?.messages.at(-1)?.content).toContain("Лимит раундов инструментов");
+    expect(lastRequest?.messages.at(-1)?.content).toContain("Пиши только на Russian");
     // Инструменты реально исполнялись до итога, и их число сохранено.
     expect(harness.executedCalls).toHaveLength(30);
   });

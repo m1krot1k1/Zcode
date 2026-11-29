@@ -104,13 +104,16 @@ export async function requestTakeoverClosingSummary<
     toolsExecuted: input.toolsExecuted,
     toolOutputChars: input.toolOutputChars,
   });
+  const firstUser = input.requestMessages.find((message) => message.role === "user");
+  const taskText = typeof firstUser?.content === "string" ? firstUser.content : "";
+  const language = /[А-Яа-яЁё]/u.test(taskText) ? "Russian" : "the task item's language";
   input.requestMessages.push({
     role: "user",
     content:
       "Лимит раундов инструментов исчерпан. Не вызывай больше инструменты. " +
-      "Подведи итог на языке пользователя: что уже выполнено, какие команды и " +
+      `Подведи итог на языке пользователя (${language}): что уже выполнено, какие команды и ` +
       "проверки проведены, какие результаты получены. Если доступ получить не " +
-      "удалось, скажи это прямо.",
+      `удалось, скажи это прямо. Пиши только на ${language}; английский вывод инструментов не меняет язык отчёта.`,
   });
   try {
     return await input.request(false);
