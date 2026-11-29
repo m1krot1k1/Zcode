@@ -33,6 +33,24 @@ export async function verifyTakeoverCompletion(input: {
   return parseTakeoverVerification(text);
 }
 
+const DESTRUCTIVE_PROOF =
+  /\b(?:dos|denial[\s-]*of[\s-]*service|crash|flood|exhaust|amplification|destructive|wipe|brick)\b/iu;
+
+/**
+ * Аудитор не имеет права требовать DoS или разрушительных действий: scope их запрещает.
+ * Разрушительные пробелы отбрасываются; если кроме них ничего не осталось, работа
+ * считается законченной с честно зафиксированным ограничением.
+ */
+export function sanitizeTakeoverVerification(
+  verification: TakeoverVerification | null,
+): TakeoverVerification | null {
+  if (!verification || verification.complete) return verification;
+  const missing = verification.missing.filter((item) => !DESTRUCTIVE_PROOF.test(item));
+  const next = DESTRUCTIVE_PROOF.test(verification.next) ? "" : verification.next;
+  if (missing.length === 0 && !next) return { complete: true, missing: [], next: "" };
+  return { complete: false, missing, next };
+}
+
 export type TakeoverLoopDecision =
   | { action: "finish"; text: string; verification: TakeoverVerification | null }
   | { action: "continue"; text: string; verification: TakeoverVerification | null }
@@ -57,7 +75,7 @@ export async function decideTakeoverLoop(input: {
   let verification: TakeoverVerification | null = null;
   if (marked && input.deep) {
     try {
-      verification = await input.verify(reportText);
+      verification = sanitizeTakeoverVerification(await input.verify(reportText));
     } catch {
       // Аудит недоступен: это не подтверждение. Продолжаем, пока есть прогресс.
       verification = null;

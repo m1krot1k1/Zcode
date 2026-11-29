@@ -17,6 +17,18 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/**
+ * Human-readable Bash step comment (`description`), shown above the command.
+ * Kept next to the command parser so the card and tests share one rule.
+ */
+export function getExecuteDescription(input: unknown): string | undefined {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return undefined;
+  const value = (input as Record<string, unknown>).description;
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 export function getExecuteSecondaryText(input: unknown): string | undefined {
   if (typeof input === "string") {
     const trimmed = input.trim();
@@ -271,6 +283,7 @@ export function ExecuteToolCallBlock(context: ToolCallBlockRenderContext) {
   const { toolCallNode, isRunning, statusLabel, errorText, isOfficeMode = false } = context;
   const { toolCall } = toolCallNode;
   const secondaryText = getExecuteSecondaryText(toolCall.input);
+  const description = getExecuteDescription(toolCall.input);
   const contentParts = getExecuteContentParts(toolCall.input);
   const outputText = extractExecuteResultText(toolCall.output);
   const rawOutputText = isPlainRecord(toolCall.raw)
@@ -362,18 +375,21 @@ export function ExecuteToolCallBlock(context: ToolCallBlockRenderContext) {
         }
         sourceLabel={context.sourceLabel}
         primaryText={
-          isOfficeMode || secondaryText
+          isOfficeMode
             ? null
-            : (toolCall.title ??
-              toolCall.kind ??
-              intl.formatMessage({ id: "chat.toolCall.execute.execute" }))
+            : (description ??
+              (secondaryText
+                ? null
+                : (toolCall.title ??
+                  toolCall.kind ??
+                  intl.formatMessage({ id: "chat.toolCall.execute.execute" }))))
         }
         secondaryText={isOfficeMode ? null : secondaryTextNode}
         statusLabel={statusLabel}
         statusTooltip={isOfficeMode ? undefined : failureVisibleText}
         showFailureStatus={toolCall.status === "failed"}
         isRunning={isRunning}
-        title={isOfficeMode ? undefined : toolCall.title}
+        title={isOfficeMode ? undefined : (description ?? toolCall.title)}
         renderContent={renderContent}
       />
       <ToolSnapshotFieldNotice

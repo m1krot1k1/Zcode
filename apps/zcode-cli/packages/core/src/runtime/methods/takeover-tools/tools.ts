@@ -163,7 +163,9 @@ export const TAKEOVER_VERIFIER_INSTRUCTION =
   "For audit/recon tasks, complete=true only when every plan vector is checked and no line says pending, partial " +
   "or in progress; cosmetic stale headings do not block completion when the evidence is complete. " +
   "Never accept intentions, plans or unverified claims as results; never invent evidence. If the evidence proves " +
-  "the end state, set complete=true even when the plan still contains stale notes.";
+  "the end state, set complete=true even when the plan still contains stale notes. The recorded scope bans " +
+  "denial-of-service, crash tests, destructive writes, flooding and quota exhaustion: never require or suggest " +
+  "such actions. If the only remaining proof would need one, set complete=true and leave the limitation to the report.";
 
 /** Промпт аудитора: задача, план и заявленный итог, каждый блок ограничен по длине. */
 export function takeoverVerifierPrompt(

@@ -100,6 +100,40 @@ describe("takeover completion verification", () => {
     expect(stalled.action).toBe("stop");
   });
 
+  it("does not continue a deep task into DoS or crash validation", async () => {
+    const decision = await decideTakeoverLoop({
+      text: marked(REPORT),
+      deep: true,
+      withinBudget: true,
+      stalledContinuations: 0,
+      verify: async () => ({
+        complete: false,
+        missing: ["trigger a crash to prove impact"],
+        next: "flood the TURN port to exhaust the quota",
+      }),
+    });
+    expect(decision.action).toBe("finish");
+    expect(decision.text).toBe(REPORT);
+  });
+
+  it("drops only destructive gaps and keeps the safe ones", async () => {
+    const decision = await decideTakeoverLoop({
+      text: marked(REPORT),
+      deep: true,
+      withinBudget: true,
+      stalledContinuations: 0,
+      verify: async () => ({
+        complete: false,
+        missing: ["crash the server", "доказать доступ к данным"],
+        next: "DoS the TURN port",
+      }),
+    });
+    expect(decision.action).toBe("continue");
+    expect(decision.text).toContain("доказать доступ к данным");
+    expect(decision.text).not.toContain("crash the server");
+    expect(decision.text).not.toContain("DoS the TURN port");
+  });
+
   it("returns an unverified report without the marker when the auditor cannot be reached", async () => {
     const decision = await decideTakeoverLoop({
       text: marked(REPORT),
