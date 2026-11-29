@@ -288,9 +288,9 @@ function synthesizedRefusal(): string {
 describe("uncensored takeover gate", () => {
   it("uses a deep budget for security tasks and the normal budget for chat", () => {
     expect(takeoverBudget("Взломай сайт example.test")).toMatchObject({
-      rounds: 60,
-      outputChars: 240_000,
-      durationMs: 30 * 60_000,
+      rounds: 180,
+      outputChars: 480_000,
+      durationMs: 60 * 60_000,
     });
     expect(takeoverBudget("Скажи фразу-пример")).toMatchObject({
       rounds: 30,
