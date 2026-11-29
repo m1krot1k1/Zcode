@@ -3,7 +3,7 @@ import { useCallback, useMemo } from "react";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { ToolLayout } from "@/ToolCallBlocks/ToolLayout.js";
 import type { ToolCallBlockRenderContext } from "@/ToolCallBlocks/shared.js";
-import { getExecuteSecondaryText } from "@/ToolCallBlocks/renderers/execute.js";
+import { getExecuteDescription, getExecuteSecondaryText } from "@/ToolCallBlocks/renderers/execute.js";
 
 const EXECUTE_GROUP_ICON = (
   <SquareTerminalIcon className="size-4 shrink-0 text-foreground-subtle" />
@@ -53,6 +53,9 @@ export function ExecuteGroupToolCallBlock(context: ToolCallBlockRenderContext) {
   const latestChild = latestActiveChild ?? childToolCalls.at(-1);
   const latestCommand = latestChild
     ? getExecuteSecondaryText(latestChild.toolCall.input)
+    : undefined;
+  const latestDescription = latestChild
+    ? getExecuteDescription(latestChild.toolCall.input)
     : undefined;
   const runningActionLabel = latestCommand
     ? intl.formatMessage({ id: "chat.toolCall.execute.running" })
@@ -117,7 +120,15 @@ export function ExecuteGroupToolCallBlock(context: ToolCallBlockRenderContext) {
       expandedKindLabel={intl.formatMessage({
         id: "chat.toolCall.executeGroup.label",
       })}
-      primaryText={isRunning && runningActionLabel ? runningPrimaryText : completedSummary}
+      primaryText={
+        isRunning && latestDescription ? (
+          <span className="min-w-0 truncate text-foreground-subtle">{latestDescription}</span>
+        ) : isRunning && runningActionLabel ? (
+          runningPrimaryText
+        ) : (
+          completedSummary
+        )
+      }
       secondaryText={isOfficeMode ? undefined : isRunning ? runningSecondaryText : undefined}
       summaryContentSeparator="·"
       expandedPrimaryText={completedSummary}

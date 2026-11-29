@@ -2,7 +2,10 @@ import { SearchIcon } from "lucide-react";
 import { extractPlanStepsFromToolInput, extractPlanStepsFromToolOutput } from "@zcode/shared";
 import { ToolSnapshotFieldNotice } from "@/ToolCallBlocks/ToolSnapshotFieldNotice.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
-import { getExecuteSecondaryText } from "@/ToolCallBlocks/renderers/execute.js";
+import {
+  getExecuteDescription,
+  getExecuteSecondaryText,
+} from "@/ToolCallBlocks/renderers/execute.js";
 import { buildReadSummary, ReadFileChip } from "@/ToolCallBlocks/renderers/read.js";
 import { getWebFetchPrimaryText } from "@/ToolCallBlocks/renderers/web-fetch.js";
 import { getSearchPrimaryText } from "@/ToolCallBlocks/renderers/search.js";
@@ -368,14 +371,20 @@ function getLatestExploreChildSummary(
   if (childIdentity.family === "shell") {
     const secondaryText =
       getExecuteSecondaryText(childToolCall.input) ?? childToolCall.title ?? childToolCall.kind;
+    const description = getExecuteDescription(childToolCall.input);
 
     return {
-      animationKey: `shell:${childToolCall.toolId}:${actionKindLabel ?? "plain"}:${secondaryText}`,
-      primaryText: actionKindLabel ? (
+      animationKey: `shell:${childToolCall.toolId}:${actionKindLabel ?? "plain"}:${description ?? secondaryText}`,
+      primaryText: description ? (
+        <span className="min-w-0 truncate text-foreground-subtle">{description}</span>
+      ) : actionKindLabel ? (
         <span className="shrink-0 text-foreground-subtle">{actionKindLabel}</span>
       ) : null,
       secondaryText: <code className="min-w-0 truncate font-sans">{secondaryText}</code>,
-      title: typeof secondaryText === "string" ? secondaryText : childToolCall.title,
+      title:
+        typeof secondaryText === "string"
+          ? (description ?? secondaryText)
+          : (description ?? childToolCall.title),
     };
   }
 
