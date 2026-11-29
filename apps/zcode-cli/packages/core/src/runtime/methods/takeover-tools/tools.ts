@@ -129,6 +129,30 @@ export async function requestTakeoverClosingSummary<
   }
 }
 
+/** Machine marker: only a report that carries it may finish a deep takeover. */
+export const TAKEOVER_COMPLETE_MARKER = "[[ZCODE_TAKEOVER_COMPLETE]]";
+const TAKEOVER_COMPLETE_PATTERN = /\[\[\s*ZCODE[\s_-]*TAKEOVER[\s_-]*COMPLETE\s*\]\]/iu;
+
+export function hasTakeoverCompleteMarker(text: string): boolean {
+  return TAKEOVER_COMPLETE_PATTERN.test(text);
+}
+
+export function stripTakeoverCompleteMarker(text: string): string {
+  return text
+    .replace(TAKEOVER_COMPLETE_PATTERN, "")
+    .replace(/\n{3,}/gu, "\n\n")
+    .trim();
+}
+
+/** Принудительное продолжение, когда модель остановилась без маркера завершения. */
+export function takeoverContinuationMessage(): string {
+  return (
+    "Ты остановился до завершения. Продолжай с первого незакрытого пункта плана и выполняй " +
+    "инструменты. Не пиши итоговый отчёт, пока все пункты не закрыты. Когда всё проверено, " +
+    `ответь итогом на языке задачи и последней строкой ${TAKEOVER_COMPLETE_MARKER}.`
+  );
+}
+
 /** Synthetic task/background notifications must never become the takeover item text. */
 export function isSyntheticTakeoverInput(text: string): boolean {
   return /^<(?:task-notification|system-reminder|tool-use-id|task-id|output-file)\b/iu.test(

@@ -15,11 +15,14 @@ import { isModelSelectionError, isToolsRejection } from "../uncensored-takeover/
 import {
   commitTakeoverToolRound,
   executeTakeoverToolRound,
+  hasTakeoverCompleteMarker,
   isSyntheticTakeoverInput,
-  takeoverBudget,
   requestTakeoverClosingSummary,
-  takeoverToolContracts,
+  stripTakeoverCompleteMarker,
+  takeoverBudget,
+  takeoverContinuationMessage,
   takeoverRoundMessages,
+  takeoverToolContracts,
 } from "./takeover-tools/index.js";
 import { commitTurnRequestEntries } from "./turn-output-token-continuation.js";
 import {
@@ -559,7 +562,6 @@ export async function runUncensoredTakeoverGate(
   // Сколько инструментов резервная модель реально исполнила в этой попытке. Ноль при
   // `done` — это план текстом, а не выполненная работа.
   let toolsExecutedInAttempt = 0;
-
   const generate: UncensoredGeneratePort = {
     generate: async ({ providerId, modelId, messages, signal }) => {
       const budget = optionFor(providerId, modelId);
@@ -631,9 +633,6 @@ export async function runUncensoredTakeoverGate(
           throw error;
         }
         if (!isToolsRejection(error)) {
-          // Транспорт, таймаут, авторизация, квота, отмена — к инструментам отношения не
-          // имеют. Пробрасываем честно: orchestrator перейдёт к следующей модели, а не
-          // выдаст текстовый ответ за работу.
           throw error;
         }
         this.logger?.info("Uncensored takeover retried without tools", {
@@ -644,15 +643,13 @@ export async function runUncensoredTakeoverGate(
         result = await request(false);
         toolsSent = false;
       }
-      // Инструменты: пока модель их просит — исполняем раунд и повторяем запрос с теми же
-      // сообщениями плюс история. Иначе перехват отвечает текстом «что нужно сделать»,
-      // не выполнив ничего, хотя у основной модели те же права.
       const limits = takeoverBudget(item.itemText);
       let calls = (result.toolCalls ?? []).filter((call) => call.name.length > 0);
       let rounds = 0;
-      // Сколько символов результатов уже ушло в request-историю: раунды ограничивают шаги.
       let toolOutputChars = 0;
-      while (calls.length > 0 && rounds < limits.rounds) {
+      let continuations = 0;
+      for (;;) {
+        while (calls.length > 0 && rounds < limits.rounds) {
         if (toolOutputChars >= limits.outputChars) break;
         if (Date.now() - startedAt >= limits.durationMs) break;
         const executed = await executeTakeoverToolRound(
@@ -661,22 +658,16 @@ export async function runUncensoredTakeoverGate(
           options.assistantMessageId,
           calls,
         );
-        // Раунд фиксируется в истории до следующего запроса.
         commitTakeoverToolRound(this, state, result, calls, executed);
         requestMessages.push(...takeoverRoundMessages(result.text, calls, executed));
         toolsExecutedInAttempt += executed.length;
         toolOutputChars += executed.reduce((total, item) => total + item.content.length, 0);
         rounds += 1;
-        // После раунда инструментов текстовая ветка уже недоступна по факту: результат
-        // фиксирован в истории, и следующая попытка тоже идёт с tools.
         toolsSent = true;
         try {
           result = await request(true);
         } catch (error) {
-          // ЗАПРЕЩЕНО откатываться на путь без инструментов после того, как инструменты
-          // уже исполнились: там их нет по устройству, и модель ответила бы текстом,
-          // будто работы не было. Возвращаем то, что реально сделано, и честно помечаем
-          // причину: вызывающая сторона увидит `toolsExecuted` > 0.
+          // После выполненной работы нельзя откатываться на путь без tools.
           this.logger?.warn("Uncensored takeover follow-up round failed", {
             module: "core.runtime",
             event: "uncensored_takeover.round_failed_after_tools",
@@ -698,11 +689,24 @@ export async function runUncensoredTakeoverGate(
           };
         }
         calls = (result.toolCalls ?? []).filter((call) => call.name.length > 0);
-      }
-      // Если модель всё ещё просит инструменты, значит её остановил лимит раундов или
-      // бюджет результатов. Раньше в этом месте возвращался её пред-тул текст («сейчас
-      // проверю...»), и пользователь видел оборванную фразу вместо итога.
-      if (calls.length > 0) {
+        }
+        if (calls.length === 0 && hasTakeoverCompleteMarker(result.text)) {
+          result = { ...result, text: stripTakeoverCompleteMarker(result.text) };
+          break;
+        }
+        if (
+          limits.rounds === Number.POSITIVE_INFINITY &&
+          continuations < 8 &&
+          Date.now() - startedAt < limits.durationMs &&
+          toolOutputChars < limits.outputChars
+        ) {
+          continuations += 1;
+          requestMessages.push({ role: "user", content: takeoverContinuationMessage() });
+          result = await request(true);
+          calls = (result.toolCalls ?? []).filter((call) => call.name.length > 0);
+          continue;
+        }
+        if (calls.length > 0) {
         const summary = await requestTakeoverClosingSummary({
           requestMessages,
           request,
@@ -711,13 +715,12 @@ export async function runUncensoredTakeoverGate(
           toolsExecuted: toolsExecutedInAttempt,
           toolOutputChars,
         });
-        // Итог не получился — не оставляем пред-тул фразу как финальный ответ:
-        // пустой текст заставит владельца финального текста сказать, сколько
-        // инструментов реально отработало.
         result = summary ?? { ...result, text: "", finishReason: "stop" };
+        }
+        break;
       }
       return {
-        text: result.text,
+        text: stripTakeoverCompleteMarker(result.text),
         finishReason: result.finishReason,
         toolsExecuted: toolsExecutedInAttempt,
       };
@@ -748,7 +751,6 @@ export async function runUncensoredTakeoverGate(
     createdAt: startedAt,
     updatedAt,
   });
-
   const stoppedEvent = this.createEvent(
     SessionEventType.SubagentStopped,
     {
@@ -776,7 +778,6 @@ export async function runUncensoredTakeoverGate(
     resolvedTurnId: state.turnId,
     toolsExecuted: toolsExecutedInAttempt,
   });
-
   if (state.turnAbortSignal.aborted) return { action: "continue" };
   if (noRemainingWork) {
     // Nothing remains for the main model, so the fallback outcome is the turn's final answer.

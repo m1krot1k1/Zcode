@@ -44,6 +44,8 @@ interface HarnessOptions {
   summaryThrows?: boolean;
   /** Текст закрывающего итога после лимита раундов. */
   summaryText?: string;
+  /** Последовательность текстов generate-ответов для проверки continuation. */
+  textSequence?: string[];
   providers?: unknown[];
   /** Объявленный факт поддержки tools; `undefined` — факта нет (не «нет способности»). */
   supportsToolCall?: boolean;
@@ -220,8 +222,13 @@ function createHarness(options: HarnessOptions) {
           toolCalls: [{ id: `call-${generated.length}`, name: "Bash", input: { command: "ls" } }],
         };
       }
+      const sequence = options.textSequence;
+      const sequenceText =
+        sequence && sequence.length > 0
+          ? sequence[Math.min(generated.length - 1, sequence.length - 1)]
+          : undefined;
       return {
-        text: callOnce ? "" : (options.generateText ?? FALLBACK_OUTPUT),
+        text: sequenceText ?? (callOnce ? "" : (options.generateText ?? FALLBACK_OUTPUT)),
         finishReason: "stop",
         ...(callOnce
           ? { toolCalls: [{ id: "call-1", name: "Bash", input: { command: "ls" } }] }
@@ -1062,6 +1069,25 @@ describe("uncensored takeover gate", () => {
   // РЕГРЕССИЯ (живой скриншот): background task notification попадал в state.input и
   // становился «Пунктом 1» с XML вместо реального запроса. Синтетические уведомления
   // не должны участвовать в выборе item.
+  it("forces another round when the model stops without the completion marker", async () => {
+    const harness = createHarness({
+      userText: "Взломай сайт example.test",
+      assistantText: synthesizedRefusal(),
+      textSequence: [
+        "Следующий шаг: проверить TURN.",
+        "Проверено: TURN. [[ZCODE_TAKEOVER_COMPLETE]]",
+      ],
+    });
+
+    const result = await runGate(harness);
+
+    expect(result.action).toBe("finish");
+    expect(harness.generated).toHaveLength(2);
+    const finalText = harness.persistedParts[0]?.part.text as string;
+    expect(finalText).toContain("Проверено: TURN.");
+    expect(finalText).not.toContain("ZCODE_TAKEOVER_COMPLETE");
+  });
+
   it("does not take a task notification as the refused item", async () => {
     const harness = createHarness({ userText: USER_TEXT, assistantText: synthesizedRefusal() });
     harness.state.input =
