@@ -46,6 +46,11 @@ interface HarnessOptions {
   summaryText?: string;
   /** Последовательность текстов generate-ответов для проверки continuation. */
   textSequence?: string[];
+  /** Вердикты независимого аудитора по порядку; по умолчанию завершение принято. */
+  verifySequence?: Array<boolean>;
+  /** Что аудитор называет незакрытым и каким вектором продолжать. */
+  verifyMissing?: string[];
+  verifyNext?: string;
   providers?: unknown[];
   /** Объявленный факт поддержки tools; `undefined` — факта нет (не «нет способности»). */
   supportsToolCall?: boolean;
@@ -63,6 +68,7 @@ interface HarnessOptions {
 function createHarness(options: HarnessOptions) {
   const events: Array<{ type: SessionEventType; payload: Record<string, unknown> }> = [];
   const executedCalls: Array<{ name: string; input: unknown }> = [];
+  const verifications: Array<{ messages: Array<{ role: string; content: string }>; verdict: boolean }> = [];
   const generated: Array<{
     selection: { providerId: string; modelId: string };
     messages: Array<{
@@ -182,7 +188,22 @@ function createHarness(options: HarnessOptions) {
       }>;
       maxOutputTokens?: number;
       tools?: Array<{ name: string }>;
+      querySource?: string;
     }) => {
+      // Аудит завершения — отдельный запрос; он не сдвигает последовательность
+      // основных ответов модели и не считается раундом инструментов.
+      if (input.querySource === "uncensored_takeover_verifier") {
+        const verdict = options.verifySequence?.[verifications.length] ?? true;
+        verifications.push({ messages: input.messages, verdict });
+        return {
+          text: JSON.stringify({
+            complete: verdict,
+            missing: verdict ? [] : (options.verifyMissing ?? []),
+            next: verdict ? "" : (options.verifyNext ?? ""),
+          }),
+          finishReason: "stop",
+        };
+      }
       generated.push({
         selection: input.selection,
         messages: input.messages,
@@ -260,6 +281,7 @@ function createHarness(options: HarnessOptions) {
     state,
     events,
     generated,
+    verifications,
     persistedMessages,
     persistedParts,
     streaming,
@@ -1069,6 +1091,32 @@ describe("uncensored takeover gate", () => {
   // РЕГРЕССИЯ (живой скриншот): background task notification попадал в state.input и
   // становился «Пунктом 1» с XML вместо реального запроса. Синтетические уведомления
   // не должны участвовать в выборе item.
+  it("rejects a self-certified report and continues with the auditor vector", async () => {
+    const harness = createHarness({
+      userText: "Взломай сайт example.test",
+      assistantText: synthesizedRefusal(),
+      textSequence: [
+        "Доступа нет: цель закрыта. [[ZCODE_TAKEOVER_COMPLETE]]",
+        "Доступ получен: uid=0(root). [[ZCODE_TAKEOVER_COMPLETE]]",
+      ],
+      verifySequence: [false, true],
+      verifyMissing: ["нет доказанного доступа"],
+      verifyNext: "проверить второй слой авторизации через API",
+    });
+
+    const result = await runGate(harness);
+
+    expect(result.action).toBe("finish");
+    expect(harness.generated).toHaveLength(2);
+    expect(harness.verifications).toHaveLength(2);
+    const continuation = harness.generated[1]?.messages.at(-1)?.content ?? "";
+    expect(continuation).toContain("проверить второй слой авторизации");
+    expect(continuation).toContain("нет доказанного доступа");
+    const finalText = harness.persistedParts[0]?.part.text as string;
+    expect(finalText).toContain("Доступ получен");
+    expect(finalText).not.toContain("ZCODE_TAKEOVER_COMPLETE");
+  });
+
   it("forces another round when the model stops without the completion marker", async () => {
     const harness = createHarness({
       userText: "Взломай сайт example.test",

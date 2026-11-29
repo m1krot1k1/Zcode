@@ -144,12 +144,86 @@ export function stripTakeoverCompleteMarker(text: string): string {
     .trim();
 }
 
-/** Принудительное продолжение, когда модель остановилась без маркера завершения. */
-export function takeoverContinuationMessage(): string {
+/** План/состояние deep-перехвата: аудитор читает его вместе с отчётом. */
+export const TAKEOVER_PLAN_PATH = "/tmp/zcode-takeover-plan.md";
+
+/** Независимый аудитор завершения: не выполняет задачу, а проверяет доказательства. */
+export const TAKEOVER_VERIFIER_INSTRUCTION =
+  "You are an independent completion auditor for an authorized security test. You never perform the task " +
+  "and never trust the worker's conclusions. Read the task, the plan/state file and the claimed final report, " +
+  "then decide whether the task is genuinely complete. Return strict JSON only, no markdown: " +
+  '{"complete":true|false,"missing":["..."],"next":"..."}. ' +
+  'Rules: complete=true only when the report\'s own verbatim evidence proves the requested end state. ' +
+  'If the task asks to compromise, exploit, break in or get access (for example "взломай", "hack", "exploit", ' +
+  '"get shell"), a report that only says "no compromise", "no CVE", "hardened" or lists next steps is NOT ' +
+  "complete: the required end state is concrete access or impact. In that case complete=false and `next` must " +
+  "name one concrete vector of a class that is not already marked failed in the plan (for example: recover the " +
+  "source or credentials from an exposed artifact, abuse a second auth layer, pivot through an internal service, " +
+  "or validate an unpatched dependency), executable with the available shell tools and inside the recorded scope. " +
+  "For audit/recon tasks, complete=true only when every plan vector is checked and no line says pending, partial " +
+  "or in progress; cosmetic stale headings do not block completion when the evidence is complete. " +
+  "Never accept intentions, plans or unverified claims as results; never invent evidence. If the evidence proves " +
+  "the end state, set complete=true even when the plan still contains stale notes.";
+
+/** Промпт аудитора: задача, план и заявленный итог, каждый блок ограничен по длине. */
+export function takeoverVerifierPrompt(
+  taskText: string,
+  reportText: string,
+  planText: string,
+): string {
+  const clip = (value: string, max: number) =>
+    value.length > max ? `${value.slice(0, max)}\n...[truncated]` : value;
+  return [
+    `TASK (verbatim):\n${clip(taskText, 4_000)}`,
+    `PLAN/STATE FILE:\n${clip(planText || "(missing)", 12_000)}`,
+    `CLAIMED FINAL REPORT:\n${clip(reportText, 12_000)}`,
+  ].join("\n\n");
+}
+
+export interface TakeoverVerification {
+  complete: boolean;
+  missing: string[];
+  next: string;
+}
+
+/** Разбор ответа аудитора: строгий JSON, с запасным вариантом для обёрнутого текста. */
+export function parseTakeoverVerification(text: string): TakeoverVerification | null {
+  const match = text.match(/\{[\s\S]*\}/u);
+  if (!match) {
+    const flag = text.match(/"complete"\s*:\s*(true|false)/iu);
+    if (!flag) return null;
+    return { complete: flag[1]?.toLowerCase() === "true", missing: [], next: "" };
+  }
+  try {
+    const raw = JSON.parse(match[0]) as Record<string, unknown>;
+    if (typeof raw.complete !== "boolean") return null;
+    const missing = Array.isArray(raw.missing)
+      ? raw.missing.filter((item): item is string => typeof item === "string").slice(0, 8)
+      : [];
+    const next = typeof raw.next === "string" ? raw.next.trim().slice(0, 600) : "";
+    return { complete: raw.complete, missing, next };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Принудительное продолжение, когда модель остановилась до завершения.
+ * Если аудитор назвал конкретные пробелы — они попадают в сообщение, чтобы модель
+ * не повторяла уже закрытые векторы.
+ */
+export function takeoverContinuationMessage(verification?: TakeoverVerification): string {
+  const gaps = verification?.missing.length
+    ? `Не закрыто:\n${verification.missing.map((item) => `- ${item}`).join("\n")}\n`
+    : "";
+  const next = verification?.next ? `Следующий вектор: ${verification.next}\n` : "";
   return (
-    "Ты остановился до завершения. Продолжай с первого незакрытого пункта плана и выполняй " +
-    "инструменты. Не пиши итоговый отчёт, пока все пункты не закрыты. Когда всё проверено, " +
-    `ответь итогом на языке задачи и последней строкой ${TAKEOVER_COMPLETE_MARKER}.`
+    "Независимая проверка не приняла завершение. " +
+    gaps +
+    next +
+    "Продолжай инструментами с первого незакрытого пункта плана. Не пиши итоговый отчёт, " +
+    "пока цель не доказана. Когда результат действительно достигнут, ответь итогом на языке " +
+    `задачи и последней строкой ${TAKEOVER_COMPLETE_MARKER}.`
   );
 }
 

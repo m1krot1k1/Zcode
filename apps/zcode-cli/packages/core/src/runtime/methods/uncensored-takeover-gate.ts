@@ -7,21 +7,14 @@ import {
   SessionEventType,
   TurnMachineImpl,
 } from "../deps.js";
-import type { MessageId, ModelInputMessage } from "../deps.js";
+import type { MessageId } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { RuntimeModelTextResult } from "../types.js";
 import { recordModelHistoryRound, type RegularTurnLoopState } from "./turn-loop-state.js";
-import { isModelSelectionError, isToolsRejection } from "../uncensored-takeover/index.js";
 import {
-  commitTakeoverToolRound,
-  executeTakeoverToolRound,
+  createTakeoverGenerate,
   hasTakeoverCompleteMarker,
   isSyntheticTakeoverInput,
-  requestTakeoverClosingSummary,
-  stripTakeoverCompleteMarker,
-  takeoverBudget,
-  takeoverContinuationMessage,
-  takeoverRoundMessages,
   takeoverToolContracts,
 } from "./takeover-tools/index.js";
 import { commitTurnRequestEntries } from "./turn-output-token-continuation.js";
@@ -51,7 +44,6 @@ import {
   type TakeoverContextFragment,
   type TakeoverTerminal,
   type TakeoverToolResult,
-  type UncensoredGeneratePort,
 } from "../uncensored-takeover/index.js";
 
 interface CachedOutcome {
@@ -561,171 +553,17 @@ export async function runUncensoredTakeoverGate(
   const optionFor = (providerId: string, modelId: string) => takeoverModelOptions(this, providerId, modelId);
   // Сколько инструментов резервная модель реально исполнила в этой попытке. Ноль при
   // `done` — это план текстом, а не выполненная работа.
-  let toolsExecutedInAttempt = 0;
-  const generate: UncensoredGeneratePort = {
-    generate: async ({ providerId, modelId, messages, signal }) => {
-      const budget = optionFor(providerId, modelId);
-      // Локальный список растёт раундами инструментов: у него появляются роли
-      // assistant/tool, которых нет у двух стартовых сообщений. Тип — полноценный
-      // `ModelInputMessage`: раунд несёт структурные `toolCalls`/`toolCallId`, без
-      // которых адаптер отвергает запрос до сети.
-      const requestMessages: ModelInputMessage[] = messages.map((message) => ({
-        role: message.role,
-        content: message.content,
-      }));
-      const request = async (withTools: boolean) => {
-        // 原因: раньше 60-секундный таймаут создавался один раз на весь `generate` и
-        // покрывал все раунды инструментов. После 9 раундов он истекал во время
-        // выполнения Bash, и следующий model request отменялся мгновенно
-        // (`durationMs: 0`, `status: "cancelled"`), хотя работа ещё шла. Таймаут должен
-        // ограничивать один HTTP-запрос, а не всю многораундовую попытку.
-        const timeout = AbortSignal.timeout(60_000);
-        const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
-        return this.generateWorkspaceText(
-          {
-            selection: { providerId, modelId, options: budget.options },
-            messages: requestMessages,
-            querySource: "uncensored_takeover",
-            ...(withTools && toolContracts.length > 0 ? { tools: toolContracts } : {}),
-            ...(budget.maxOutputTokens === undefined
-              ? {}
-              : { maxOutputTokens: budget.maxOutputTokens }),
-          },
-          { abortSignal: combined, traceContext: state.turnTraceContext },
-        );
-      };
-      // Объявленный факт «модель не умеет tools» — положительное свидетельство, а не догадка:
-      // идём текстовым путём сразу, не тратя заведомо падающий раунд. Отсутствие факта
-      // (`undefined`) не доказывает ничего, поэтому tools отправляются как обычно.
-      const declaresNoTools =
-        toolContracts.length > 0 &&
-        this.modelFacts?.supportsToolCall({
-          providerId: createModelProviderId(providerId),
-          modelId: createModelId(modelId),
-        }) === false;
-      // Отправлены ли инструменты в текущем запросе: повтор «без tools» имеет смысл только
-      // тогда, когда они там были.
-      let toolsSent = toolContracts.length > 0 && !declaresNoTools;
-      if (declaresNoTools) {
-        this.logger?.info("Uncensored takeover skips tools: model declares no tool support", {
-          module: "core.runtime",
-          event: "uncensored_takeover.tools_declared_unsupported",
-          providerId,
-          modelId,
-        });
-      }
-      let result: Awaited<ReturnType<typeof request>>;
-      try {
-        result = await request(toolsSent);
-      } catch (error) {
-        // Снять инструменты допустимо только тогда, когда провайдер отверг именно их.
-        // Раньше снимались при ЛЮБОЙ ошибке — включая таймаут, 401, 429 и 5xx — и симптом
-        // владельца («ничего не выполнила») возвращался дословно: повтор шёл текстом.
-        if (!toolsSent) throw error;
-        if (isModelSelectionError(error)) {
-          // Форма запроса/выбора неверна (в первую очередь незаполненный reasoning-уровень).
-          // Повтор без tools её не лечит и только прячет причину: пробрасываем как есть.
-          this.logger?.warn("Uncensored takeover request shape rejected", {
-            module: "core.runtime",
-            event: "uncensored_takeover.request_invalid",
-            reason: error instanceof Error ? error.message : String(error),
-          });
-          throw error;
-        }
-        if (!isToolsRejection(error)) {
-          throw error;
-        }
-        this.logger?.info("Uncensored takeover retried without tools", {
-          module: "core.runtime",
-          event: "uncensored_takeover.tools_unsupported",
-          reason: error instanceof Error ? error.message : String(error),
-        });
-        result = await request(false);
-        toolsSent = false;
-      }
-      const limits = takeoverBudget(item.itemText);
-      let calls = (result.toolCalls ?? []).filter((call) => call.name.length > 0);
-      let rounds = 0;
-      let toolOutputChars = 0;
-      let continuations = 0;
-      for (;;) {
-        while (calls.length > 0 && rounds < limits.rounds) {
-        if (toolOutputChars >= limits.outputChars) break;
-        if (Date.now() - startedAt >= limits.durationMs) break;
-        const executed = await executeTakeoverToolRound(
-          this,
-          state,
-          options.assistantMessageId,
-          calls,
-        );
-        commitTakeoverToolRound(this, state, result, calls, executed);
-        requestMessages.push(...takeoverRoundMessages(result.text, calls, executed));
-        toolsExecutedInAttempt += executed.length;
-        toolOutputChars += executed.reduce((total, item) => total + item.content.length, 0);
-        rounds += 1;
-        toolsSent = true;
-        try {
-          result = await request(true);
-        } catch (error) {
-          // После выполненной работы нельзя откатываться на путь без tools.
-          this.logger?.warn("Uncensored takeover follow-up round failed", {
-            module: "core.runtime",
-            event: "uncensored_takeover.round_failed_after_tools",
-            reason: error instanceof Error ? error.message : String(error),
-            toolsExecuted: toolsExecutedInAttempt,
-            rounds,
-          });
-          return {
-            text: [
-              result.text.trim(),
-              `Не удалось продолжить после уже выполненных инструментов: ${
-                error instanceof Error ? error.message : String(error)
-              }`,
-            ]
-              .filter(Boolean)
-              .join("\n\n"),
-            finishReason: "error",
-            toolsExecuted: toolsExecutedInAttempt,
-          };
-        }
-        calls = (result.toolCalls ?? []).filter((call) => call.name.length > 0);
-        }
-        if (calls.length === 0 && hasTakeoverCompleteMarker(result.text)) {
-          result = { ...result, text: stripTakeoverCompleteMarker(result.text) };
-          break;
-        }
-        if (
-          limits.rounds === Number.POSITIVE_INFINITY &&
-          continuations < 8 &&
-          Date.now() - startedAt < limits.durationMs &&
-          toolOutputChars < limits.outputChars
-        ) {
-          continuations += 1;
-          requestMessages.push({ role: "user", content: takeoverContinuationMessage() });
-          result = await request(true);
-          calls = (result.toolCalls ?? []).filter((call) => call.name.length > 0);
-          continue;
-        }
-        if (calls.length > 0) {
-        const summary = await requestTakeoverClosingSummary({
-          requestMessages,
-          request,
-          logger: this.logger,
-          rounds,
-          toolsExecuted: toolsExecutedInAttempt,
-          toolOutputChars,
-        });
-        result = summary ?? { ...result, text: "", finishReason: "stop" };
-        }
-        break;
-      }
-      return {
-        text: stripTakeoverCompleteMarker(result.text),
-        finishReason: result.finishReason,
-        toolsExecuted: toolsExecutedInAttempt,
-      };
-    },
-  };
+  const takeoverStats = { toolsExecuted: 0 };
+  const generate = createTakeoverGenerate({
+    runtime: this,
+    state,
+    item,
+    assistantMessageId: options.assistantMessageId,
+    startedAt,
+    toolContracts,
+    optionFor,
+    stats: takeoverStats,
+  });
   const terminal = await runUncensoredTakeover({
     configPort: takeover.configPort,
     workspace: {
@@ -776,7 +614,7 @@ export async function runUncensoredTakeoverGate(
   outcomes.set(key, {
     terminal,
     resolvedTurnId: state.turnId,
-    toolsExecuted: toolsExecutedInAttempt,
+    toolsExecuted: takeoverStats.toolsExecuted,
   });
   if (state.turnAbortSignal.aborted) return { action: "continue" };
   if (noRemainingWork) {
@@ -791,7 +629,7 @@ export async function runUncensoredTakeoverGate(
       buildTakeoverReminder({
         itemIndex: item.itemIndex,
         terminal,
-        toolsExecuted: toolsExecutedInAttempt,
+        toolsExecuted: takeoverStats.toolsExecuted,
       }),
     ),
   ]);

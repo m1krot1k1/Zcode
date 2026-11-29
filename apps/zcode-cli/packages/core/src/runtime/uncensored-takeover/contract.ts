@@ -254,7 +254,9 @@ export const TAKEOVER_SYSTEM_INSTRUCTION =
   "item: a Russian task item requires a Russian report, even when tool output and logs are English. Do not switch " +
   "languages. Only a genuinely complete task may finish: when every plan vector is checked, write the final report " +
   "and append [[ZCODE_TAKEOVER_COMPLETE]] as the last line. Until then, continue with tools; never stop with a report " +
-  "that only lists next steps.";
+  "that only lists next steps. An independent auditor checks the marker against the task and the plan: the marker " +
+  "alone does not finish the task. If the auditor finds the requested end state unproven, you will be resumed with " +
+  "the missing items and a specific next vector. Do not repeat vectors already marked failed; execute the new vector.";
 export const TAKEOVER_MAX_USER_CONTENT_CHARS = 12_000;
 export const TAKEOVER_MAX_ITEM_CHARS = 4_000;
 export const TAKEOVER_MAX_FRAGMENT_CHARS = 4_000;
