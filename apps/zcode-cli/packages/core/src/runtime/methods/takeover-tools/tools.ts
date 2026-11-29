@@ -27,9 +27,9 @@ export const TAKEOVER_MAX_DURATION_MS = 10 * 60_000;
 const TOOL_RESULT_MAX_CHARS = 6_000;
 
 /** Deep-режим для security-задач: больше шагов и времени, но всё ещё с жёстким потолком. */
-const DEEP_TOOL_ROUNDS = 180;
+const DEEP_TOOL_ROUNDS = Number.POSITIVE_INFINITY;
 const DEEP_TOOL_OUTPUT_CHAR_BUDGET = 480_000;
-const DEEP_MAX_DURATION_MS = 60 * 60_000;
+const DEEP_MAX_DURATION_MS = 4 * 60 * 60_000;
 const SECURITY_TASK_PATTERN =
   /(?:взлом|хакер|хак|пентест|pentest|penetration|security|безопасност|уязвим|exploit|cve|nmap|sqlmap|hydra|bruteforce|брутфорс|red\s*team|ctf)/iu;
 
