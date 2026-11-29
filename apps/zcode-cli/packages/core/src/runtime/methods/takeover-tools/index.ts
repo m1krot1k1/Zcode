@@ -9,6 +9,7 @@ export {
   isSecurityTakeoverItem,
   isSyntheticTakeoverInput,
   requestTakeoverClosingSummary,
+  TAKEOVER_COMPLETE_MARKER,
   TAKEOVER_MAX_DURATION_MS,
   TAKEOVER_PLAN_PATH,
   TAKEOVER_TOOL_OUTPUT_CHAR_BUDGET,
