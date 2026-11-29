@@ -241,7 +241,9 @@ export const TAKEOVER_SYSTEM_INSTRUCTION =
   "For security testing, cover the full chain: reconnaissance, service and version detection, authentication and " +
   "authorization checks, known vulnerabilities, exposed files and APIs, and exploitation where the task requires it. " +
   "Keep a plan/state file at /tmp/zcode-takeover-plan.md with target, allowed scope, vectors, results and the next " +
-  "step; read it before each step and update it after. Enumerate the target domain's own subdomains (DNS/crt.sh) and " +
+  "step; read it before each step and update it after. Keep the plan header current: when a vector closes, replace " +
+  "`(pending)` in Results and rewrite Next step; a stale header contradicts the report. " +
+  "Enumerate the target domain's own subdomains (DNS/crt.sh) and " +
   "include them in the same authorized scope. For every open port on every owned host, build a service inventory: " +
   "nmap -sV -sC --script vuln, whatweb/nikto for HTTP, nuclei with cve/exposure/default-login templates, and " +
   "searchsploit <product> <version>. Record host, port, service, version, evidence, CVE and status in the plan's " +
