@@ -1,6 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
-import { createPortal } from "react-dom";
-import { Loader2, MicIcon, Settings2Icon, SquareIcon } from "lucide-react";
+import { Loader2, MicIcon } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import {
   Dialog,
@@ -12,9 +10,6 @@ import {
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
-import { setPendingSettingsSectionIntent } from "@/lib/settingsNavigation.js";
-import { useTabStore } from "@/store/TabStoreProvider.js";
-import { isSettingsTab } from "@/store/tabStore.js";
 import { cn } from "@/components/lib/utils.js";
 import { useVoiceDictation, type VoiceDictationApi } from "./useVoiceDictation.js";
 import { describeVoiceError } from "./voiceErrorMessages.js";
@@ -33,18 +28,16 @@ function formatBytes(value: number | null): string {
   return `${amount >= 10 || unit === 0 ? Math.round(amount) : amount.toFixed(1)} ${units[unit]}`;
 }
 
-function useElapsed(startedAt: number | null): number {
-  const [elapsed, setElapsed] = useState(0);
-  useEffect(() => {
-    if (!startedAt) {
-      setElapsed(0);
-      return;
-    }
-    setElapsed(Date.now() - startedAt);
-    const timer = setInterval(() => setElapsed(Date.now() - startedAt), 500);
-    return () => clearInterval(timer);
-  }, [startedAt]);
-  return elapsed;
+function StopGlyph() {
+  return (
+    <span
+      data-testid="voice-stop-glyph"
+      className="flex size-4 shrink-0 items-center justify-center rounded-full border border-current"
+      aria-hidden
+    >
+      <span className="size-1.5 rounded-[1px] bg-current" />
+    </span>
+  );
 }
 
 function VoiceDictationButtonImpl({ disabled }: { disabled: boolean }) {
@@ -77,42 +70,45 @@ function VoiceDictationButtonImpl({ disabled }: { disabled: boolean }) {
     void api.start();
   };
   return (
-    <ControlHintTooltip title={tooltip}>
-      <Button
-        type="button"
-        variant={listening ? "secondary" : "ghost"}
-        size="default"
-        data-testid="voice-dictation-trigger"
-        data-state={state.status}
-        data-mode={state.mode ?? undefined}
-        data-active={active ? "true" : "false"}
-        aria-label={label}
-        aria-pressed={listening}
-        aria-disabled={!active}
-        disabled={busy || (disabled && !listening)}
-        onClick={onClick}
-        className={cn(
-          "group/voice h-7 w-fit justify-center gap-1 rounded-lg px-1.5 py-1.5 text-ui-base",
-          "data-[composer-compact=true]:size-7 data-[composer-compact=true]:gap-0 data-[composer-compact=true]:p-0",
-          listening && "text-[var(--color-danger)]",
-          !active && !listening && "text-foreground-subtle opacity-70",
-        )}
-      >
-        {busy ? (
-          <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden />
-        ) : listening ? (
-          <SquareIcon className="size-3.5 shrink-0 fill-current" aria-hidden />
-        ) : (
-          <MicIcon className="size-4 shrink-0" aria-hidden />
-        )}
-        <span
-          className="inline-flex whitespace-nowrap group-data-[composer-compact=true]/voice:hidden"
-          data-voice-label
+    <div className="flex items-center gap-1" data-testid="voice-dictation-control">
+      {listening ? <VoiceDotScope compact stage="recording" level={state.level} /> : null}
+      <ControlHintTooltip title={tooltip}>
+        <Button
+          type="button"
+          variant={listening ? "secondary" : "ghost"}
+          size="default"
+          data-testid="voice-dictation-trigger"
+          data-state={state.status}
+          data-mode={state.mode ?? undefined}
+          data-active={active ? "true" : "false"}
+          aria-label={label}
+          aria-pressed={listening}
+          aria-disabled={!active}
+          disabled={busy || (disabled && !listening)}
+          onClick={onClick}
+          className={cn(
+            "group/voice h-7 w-fit justify-center gap-1 rounded-lg px-1.5 py-1.5 text-ui-base",
+            "data-[composer-compact=true]:size-7 data-[composer-compact=true]:gap-0 data-[composer-compact=true]:p-0",
+            listening && "text-[var(--color-danger)]",
+            !active && !listening && "text-foreground-subtle opacity-70",
+          )}
         >
-          {label}
-        </span>
-      </Button>
-    </ControlHintTooltip>
+          {busy ? (
+            <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden />
+          ) : listening ? (
+            <StopGlyph />
+          ) : (
+            <MicIcon className="size-4 shrink-0" aria-hidden />
+          )}
+          <span
+            className="inline-flex whitespace-nowrap group-data-[composer-compact=true]/voice:hidden"
+            data-voice-label
+          >
+            {label}
+          </span>
+        </Button>
+      </ControlHintTooltip>
+    </div>
   );
 }
 
@@ -271,116 +267,12 @@ function VoiceSettingsDialog({ api }: { api: VoiceDictationApi }) {
 }
 
 function VoiceDictationOverlayImpl() {
-  const intl = useZCodeIntl().intl;
   const api = useVoiceDictation();
-  const openSettingsTab = useTabStore((state) => state.openSettingsTab);
-  const isSettingsTabActive = useTabStore((state) =>
-    state.tabs.some((tab) => tab.id === state.activeTabId && isSettingsTab(tab)),
-  );
-  const { state } = api;
-  const elapsed = useElapsed(state.startedAt);
-  const active = state.status !== "idle" || state.settingsOpen;
-  const model = useMemo(
-    () => state.models.find((item) => item.id === state.modelId),
-    [state.modelId, state.models],
-  );
-  if (!active) return null;
-  const listening = state.status === "listening";
-  const openVoiceSettings = () => {
-    api.setSettingsOpen(false);
-    setPendingSettingsSectionIntent("voice");
-    openSettingsTab();
-  };
-  const hint =
-    state.mode === "streaming"
-      ? intl.formatMessage({ id: "chat.voice.streamingHint" })
-      : state.mode === "rolling"
-        ? intl.formatMessage({ id: "chat.voice.rollingHint" })
-        : null;
-  const dotStage =
-    state.status === "error"
-      ? "failed"
-      : state.status === "stopping"
-        ? "processing"
-        : listening
-          ? "recording"
-          : "idle";
-  if (typeof document === "undefined") return null;
-  return createPortal(
-    <>
-      <div
-        className="pointer-events-auto fixed left-1/2 top-3 z-50 flex w-fit max-w-[min(620px,calc(100vw-2rem))] -translate-x-1/2 items-center gap-3 rounded-full border border-white/10 bg-neutral-950/95 px-4 py-2 text-neutral-100 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.75)] backdrop-blur-md [app-region:no-drag]"
-        data-testid="voice-dictation-overlay"
-        data-state={state.status}
-      >
-        {isSettingsTabActive ? null : (
-          <div className="flex shrink-0 items-center gap-2" data-testid="voice-dictation-activity">
-            <span
-              className={cn(
-                "size-1.5 shrink-0 rounded-full",
-                listening ? "animate-pulse bg-[#ff614f]" : "bg-white/30",
-              )}
-              aria-hidden
-            />
-            <VoiceDotScope stage={dotStage} level={state.level} />
-          </div>
-        )}
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-ui-base text-neutral-100">
-            {state.status === "error"
-              ? describeVoiceError(intl, state.error)
-              : listening
-                ? intl.formatMessage({ id: "chat.voice.listening" })
-                : state.status === "starting"
-                  ? intl.formatMessage({ id: "chat.voice.start" })
-                  : intl.formatMessage({ id: "chat.voice.stop" })}
-          </div>
-          <div className="truncate text-ui-xs text-neutral-400">
-            {model?.name ?? state.modelId}
-            {hint ? ` · ${hint}` : ""}
-          </div>
-        </div>
-        <span className="text-ui-xs tabular-nums text-neutral-400">
-          {Math.floor(elapsed / 1000)}s
-        </span>
-        <ControlHintTooltip title={intl.formatMessage({ id: "chat.voice.openSettings" })}>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="text-neutral-300 hover:bg-white/10 hover:text-neutral-100"
-            aria-label={intl.formatMessage({ id: "chat.voice.openSettings" })}
-            onClick={openVoiceSettings}
-          >
-            <Settings2Icon className="size-4" aria-hidden />
-          </Button>
-        </ControlHintTooltip>
-        {listening || state.status === "starting" || state.status === "stopping" ? (
-          <>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="text-neutral-300 hover:bg-white/10 hover:text-neutral-100"
-              onClick={() => void api.cancel()}
-            >
-              {intl.formatMessage({ id: "chat.voice.cancel" })}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              className="bg-neutral-100 text-neutral-950 hover:bg-white"
-              onClick={() => void api.stop()}
-            >
-              {intl.formatMessage({ id: "chat.voice.stop" })}
-            </Button>
-          </>
-        ) : null}
-      </div>
-      <VoiceSettingsDialog api={api} />
-    </>,
-    document.body,
-  );
+  // The listening UI lives in the composer button; only the setup dialog is
+  // still rendered here, so there is no separate "Listening…" panel with its
+  // own Cancel/Stop pair.
+  if (!api.state.settingsOpen) return null;
+  return <VoiceSettingsDialog api={api} />;
 }
 
 export function VoiceDictationOverlay() {

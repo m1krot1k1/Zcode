@@ -15,8 +15,15 @@ Renderer-side voice dictation.
   `finishVoiceDictation`); stable text is never revised, the tentative tail is
   replaced, cancel removes only the range inserted by this dictation, and send
   closes the range without erasing the text that is being submitted.
+- The Composer exposes one dictation control: idle it is the mic; while listening the
+  same button becomes the stop control (red square-in-circle + localized label), with a
+  compact level meter beside it. There is no separate cancel/stop overlay or duplicate
+  actions: pressing the control (or its label) finalizes the dictation.
 - The in-app shortcut is hold-to-talk plus tap-twice-to-keep-listening. A global
   shortcut is out of scope for this module.
+- The setup dialog is rendered only when the controller opens it. The listening state
+  is owned by the composer control, not by a second floating panel.
 
 Contract: `index.ts` exports the hook and the two Composer controls. Tests cover
-the editor range operations; the Host owns the engine and model downloads.
+the editor range operations and the single stop control; the Host owns the engine
+and model downloads.

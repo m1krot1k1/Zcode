@@ -33,20 +33,9 @@ interface VoiceFixtureState {
   settingsOpen: boolean;
 }
 
-interface FakeTab {
-  id: string;
-  kind: "settings" | "workspace";
-}
-
-interface FakeTabStoreState {
-  openSettingsTab: () => void;
-  tabs: FakeTab[];
-  activeTabId: string | null;
-}
-
 const mocks = vi.hoisted(() => {
   const createVoiceState = (): VoiceFixtureState => ({
-    status: "error",
+    status: "idle",
     available: true,
     configured: true,
     reason: null,
@@ -68,8 +57,7 @@ const mocks = vi.hoisted(() => {
     capturingShortcut: false,
     mode: "streaming",
     progress: null,
-    error:
-      "Error invoking remote method 'zcode:voice-dictation': Error: stream-start-503: model-not-loaded",
+    error: null,
     startedAt: 1,
     level: 0,
     stable: "",
@@ -88,44 +76,20 @@ const mocks = vi.hoisted(() => {
     refreshModels: vi.fn(),
     setSettingsOpen: vi.fn(),
   };
-  const tabState: { tabs: FakeTab[]; activeTabId: string | null } = {
-    tabs: [],
-    activeTabId: null,
-  };
-  const settingsTab: FakeTab = { id: "__settings__", kind: "settings" };
-  const workspaceTab: FakeTab = { id: "tab-workspace", kind: "workspace" };
   return {
     api,
-    settingsTab,
-    workspaceTab,
-    tabState,
     setVoiceState(patch: Partial<VoiceFixtureState>) {
       api.state = { ...api.state, ...patch };
     },
     resetFixtureState() {
       api.state = createVoiceState();
-      tabState.tabs = [];
-      tabState.activeTabId = null;
     },
-    openSettingsTab: vi.fn(),
-    setPending: vi.fn(),
   };
 });
 
 vi.mock("@/hooks/usePlatform.js", () => ({
   usePlatform: () => ({ voiceDictation: {} }),
   useOptionalPlatform: () => ({ voiceDictation: {} }),
-}));
-vi.mock("@/store/TabStoreProvider.js", () => ({
-  useTabStore: (selector: (state: FakeTabStoreState) => unknown) =>
-    selector({
-      openSettingsTab: mocks.openSettingsTab,
-      tabs: mocks.tabState.tabs,
-      activeTabId: mocks.tabState.activeTabId,
-    }),
-}));
-vi.mock("@/lib/settingsNavigation.js", () => ({
-  setPendingSettingsSectionIntent: mocks.setPending,
 }));
 vi.mock("@/i18n/IntlProvider.js", () => ({
   useZCodeIntl: () => ({
@@ -145,31 +109,6 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   mocks.resetFixtureState();
-});
-
-describe("voice dictation overlay settings action", () => {
-  it("navigates to Settings › Voice instead of opening a duplicate modal", () => {
-    render(<VoiceDictationOverlay />);
-
-    // The overlay sits over the native window titlebar; without no-drag Electron
-    // consumes every click even though hover/tooltip still work.
-    expect(screen.getByTestId("voice-dictation-overlay").className).toContain(
-      "[app-region:no-drag]",
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "chat.voice.openSettings" }));
-
-    expect(mocks.setPending).toHaveBeenCalledWith("voice");
-    expect(mocks.openSettingsTab).toHaveBeenCalledTimes(1);
-    expect(mocks.api.setSettingsOpen).toHaveBeenCalledWith(false);
-  });
-
-  it("shows a localized model-load message instead of the Electron IPC wrapper", () => {
-    render(<VoiceDictationOverlay />);
-
-    expect(screen.getByText("chat.voice.modelLoadFailed")).toBeTruthy();
-    expect(screen.queryByText(/Error invoking remote method/u)).toBeNull();
-  });
 });
 
 describe("voice dictation trigger", () => {
@@ -203,14 +142,19 @@ describe("voice dictation trigger", () => {
     expect(trigger.getAttribute("aria-disabled")).toBe("false");
   });
 
-  it("stays visible when the engine is missing so the reason can be shown", () => {
-    mocks.setVoiceState({ status: "idle", available: false, configured: false });
+  it("shows one compact stop control while listening and never a cancel button", () => {
+    mocks.setVoiceState({ status: "listening", configured: true, level: 0.4, error: null });
 
     render(<VoiceDictationButton />);
 
     const trigger = screen.getByTestId("voice-dictation-trigger");
-    expect(trigger).toBeTruthy();
-    expect(trigger.getAttribute("data-active")).toBe("false");
+    expect(trigger.getAttribute("aria-label")).toBe("chat.voice.stop");
+    expect(screen.getByText("chat.voice.stop")).toBeTruthy();
+    expect(screen.getByTestId("voice-stop-glyph")).toBeTruthy();
+    expect(screen.getByTestId("voice-dot-scope").getAttribute("data-stage")).toBe("recording");
+    expect(screen.queryByText("chat.voice.listening")).toBeNull();
+    expect(screen.queryByText("chat.voice.cancel")).toBeNull();
+    expect(mocks.api.cancel).not.toHaveBeenCalled();
   });
 
   it("stops an active dictation from the same control", () => {
@@ -220,50 +164,25 @@ describe("voice dictation trigger", () => {
     fireEvent.click(screen.getByTestId("voice-dictation-trigger"));
 
     expect(mocks.api.stop).toHaveBeenCalledTimes(1);
+    expect(mocks.api.cancel).not.toHaveBeenCalled();
   });
 });
 
-describe("voice dictation overlay activity indicator", () => {
-  it("hides the activity indicator on the Settings tab while keeping Stop and Cancel", () => {
-    mocks.tabState.tabs = [mocks.settingsTab];
-    mocks.tabState.activeTabId = mocks.settingsTab.id;
-    mocks.setVoiceState({ status: "listening", error: null });
+describe("voice dictation setup overlay", () => {
+  it("renders no listening panel; the composer control owns that state", () => {
+    mocks.setVoiceState({ status: "listening", settingsOpen: false, error: null });
 
-    render(<VoiceDictationOverlay />);
+    const { container } = render(<VoiceDictationOverlay />);
 
-    expect(screen.queryByTestId("voice-dictation-activity")).toBeNull();
-    expect(
-      screen.getByTestId("voice-dictation-overlay").querySelector(".animate-pulse"),
-    ).toBeNull();
-    expect(screen.getByText("chat.voice.listening")).toBeTruthy();
-    expect(screen.getByText(/Parakeet Unified English/u)).toBeTruthy();
-    expect(
-      screen.getByTestId("voice-dictation-overlay").querySelector(".tabular-nums"),
-    ).not.toBeNull();
-    expect(screen.getByRole("button", { name: "chat.voice.openSettings" })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "chat.voice.cancel" }));
-    expect(mocks.api.cancel).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "chat.voice.stop" }));
-    expect(mocks.api.stop).toHaveBeenCalledTimes(1);
+    expect(container.childElementCount).toBe(0);
+    expect(screen.queryByTestId("voice-dictation-overlay")).toBeNull();
   });
 
-  it("renders the activity indicator when no Settings tab is open", () => {
-    mocks.setVoiceState({ status: "listening", error: null });
+  it("renders the setup dialog only when the controller asks for it", () => {
+    mocks.setVoiceState({ status: "idle", settingsOpen: true, configured: false });
 
     render(<VoiceDictationOverlay />);
 
-    const activity = screen.getByTestId("voice-dictation-activity");
-    expect(activity.querySelector(".animate-pulse")).toBeTruthy();
-  });
-
-  it("keeps the activity indicator when Settings is open but not the active tab", () => {
-    mocks.tabState.tabs = [mocks.settingsTab, mocks.workspaceTab];
-    mocks.tabState.activeTabId = mocks.workspaceTab.id;
-    mocks.setVoiceState({ status: "listening", error: null });
-
-    render(<VoiceDictationOverlay />);
-
-    expect(screen.getByTestId("voice-dictation-activity")).toBeTruthy();
+    expect(screen.getByTestId("voice-dictation-settings")).toBeTruthy();
   });
 });

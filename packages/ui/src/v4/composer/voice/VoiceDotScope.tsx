@@ -64,11 +64,14 @@ function reducedMotion(): boolean {
 export function VoiceDotScope({
   stage,
   level,
+  compact = false,
   className,
 }: {
   stage: DotScopeStage;
   /** Smoothed 0..1 microphone level from the Composer capture. */
   level: number;
+  /** Smaller 15×5 field for the inline composer stop control. */
+  compact?: boolean;
   className?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -77,8 +80,10 @@ export function VoiceDotScope({
   stageRef.current = stage;
   levelRef.current = level;
 
-  const width = COLUMNS * PITCH + PADDING_X * 2;
-  const height = ROWS * PITCH + PADDING_Y * 2;
+  const columns = compact ? 15 : COLUMNS;
+  const rows = compact ? 5 : ROWS;
+  const width = columns * PITCH + PADDING_X * 2;
+  const height = rows * PITCH + PADDING_Y * 2;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -98,7 +103,7 @@ export function VoiceDotScope({
     const startedAt = last;
     // Phosphor history per column: the newest brightness on the centre column
     // travels outward, so a spoken syllable leaves a fading trail like Hex.
-    const history = new Float32Array(COLUMNS);
+    const history = new Float32Array(columns);
 
     const draw = (now: number) => {
       const delta = Math.min(0.05, (now - last) / 1000);
@@ -110,23 +115,26 @@ export function VoiceDotScope({
       const response = target > smoothed ? 16 : 5;
       smoothed += (target - smoothed) * Math.min(1, delta * response);
       const palette = stagePalette(stageRef.current);
-      const mid = (COLUMNS - 1) / 2;
+      const mid = (columns - 1) / 2;
 
       context.clearRect(0, 0, width, height);
-      for (let column = 0; column < COLUMNS; column += 1) {
+      for (let column = 0; column < columns; column += 1) {
         const centred = (column - mid) / mid;
         const braid =
           0.5 +
           0.25 * Math.sin(seconds * 2.6 + centred * 4.2) +
           0.25 * Math.sin(seconds * 1.7 - centred * 2.8);
         const envelope = Math.max(0, 1 - Math.abs(centred) * 0.85);
-        const live = smoothed * envelope * (0.35 + 0.65 * braid);
+        const live =
+          (stageRef.current === "recording" ? Math.max(0.08, smoothed) : smoothed) *
+          envelope *
+          (0.35 + 0.65 * braid);
         if (live > history[column]!) history[column] = live;
         history[column] = Math.max(0, history[column]! - delta * 0.55);
         const brightness = Math.max(history[column]!, still ? 0.45 : 0);
 
-        for (let row = 0; row < ROWS; row += 1) {
-          const rowDistance = Math.abs(row - (ROWS - 1) / 2) / ((ROWS - 1) / 2);
+        for (let row = 0; row < rows; row += 1) {
+          const rowDistance = Math.abs(row - (rows - 1) / 2) / ((rows - 1) / 2);
           const reach = Math.max(0, brightness - rowDistance * 0.55);
           const alpha = Math.pow(reach, 1.35) * 0.9;
           const core = Math.min(1, reach * 1.6);
@@ -144,8 +152,7 @@ export function VoiceDotScope({
         }
       }
 
-      const moving =
-        stageRef.current === "processing" || (stageRef.current === "recording" && smoothed > 0.01);
+      const moving = stageRef.current === "processing" || stageRef.current === "recording";
       if (moving && !still) {
         raf = requestAnimationFrame(draw);
       } else if (still) {
@@ -174,7 +181,7 @@ export function VoiceDotScope({
       cancelAnimationFrame(raf);
       media?.removeEventListener?.("change", onMotionChange);
     };
-  }, [height, stage, width]);
+  }, [columns, height, rows, stage, width]);
 
   const restart = stage === "recording" || stage === "processing";
   return (
