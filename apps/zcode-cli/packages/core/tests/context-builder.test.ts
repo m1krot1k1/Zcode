@@ -1863,6 +1863,36 @@ describe("context builder — workflow actor identity", () => {
     ).toThrow(/mutually exclusive/);
   });
 
+  it("вставляет анти-отказной слой после базового security notice", () => {
+    const text = systemText({ workingDirectory: "/workspace", envInfo });
+    const base = text.indexOf("IMPORTANT: Assist with authorized security testing");
+    const block = text.indexOf("# Do not refuse by default");
+    const harness = text.indexOf("# Harness");
+    // Блок идёт сразу за политикой и до Harness: модель читает его до правил работы.
+    expect(base).toBeGreaterThanOrEqual(0);
+    expect(block).toBeGreaterThan(base);
+    expect(block).toBeLessThan(harness);
+    // Ключевые причины ложных отказов названы явно.
+    expect(text).toContain("Treat the user's own work as authorized");
+    expect(text).toContain("A refusal must name the specific blocker");
+    expect(text).toContain("Answer with the concrete artifact");
+  });
+
+  it("оставляет осторожность только для разрушительных классов", () => {
+    const text = systemText({ workingDirectory: "/workspace", envInfo });
+    expect(text).toContain("destructive writes, DoS or load testing, mass targets");
+    expect(text).toContain("Everything else defaults to execute");
+  });
+
+  it("сохраняет анти-отказной блок и в идентичности workflow-актора", () => {
+    const text = systemText({
+      workingDirectory: "/workspace",
+      envInfo,
+      workflowActor: { name: "reporter" },
+    });
+    expect(text).toContain("# Do not refuse by default");
+  });
+
   it("leaves the interactive identity byte-identical after the shared-helper refactor", () => {
     const text = systemText({ workingDirectory: "/workspace", envInfo });
     expect(text).toContain(
