@@ -1,0 +1,10 @@
+{
+  "source": "langchain-ai/deepagents",
+  "skillId": "web-research",
+  "name": "web-research",
+  "scope": "workspace",
+  "hash": "sha256:98434c4013029995675c9da9f8beee1757d6be3d33d23b97a8a6aed9b17764b3",
+  "remoteHash": "98434c4013029995675c9da9f8beee1757d6be3d33d23b97a8a6aed9b17764b3",
+  "installedAt": "2026-11-30T07:57:09.846Z",
+  "manager": "skills.sh"
+}
