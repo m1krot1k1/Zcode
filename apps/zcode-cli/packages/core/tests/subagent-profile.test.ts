@@ -588,13 +588,32 @@ tools:
     }
   });
 
-  it("restricts router roles to Task and plan todos so they cannot read or explore the repository", () => {
+  it("restricts router roles to delegation, plan todos and capability preflight", () => {
     const swarmProfiles = getSwarmAgentProfiles(normalizeAgentProfiles([]));
     for (const name of ["start", "orchestrator"] as const) {
       const profile = swarmProfiles.find((candidate) => candidate.name === name);
-      expect(profile?.tools, name).toEqual(["Task", "TodoRead", "TodoWrite"]);
+      const expectedTools =
+        name === "start"
+          ? [
+              "Task",
+              "TodoRead",
+              "TodoWrite",
+              "CapabilitySearch",
+              "InstallCapability",
+              "SkillSearch",
+              "SkillInstall",
+            ]
+          : ["Task", "TodoRead", "TodoWrite"];
+      expect(profile?.tools, name).toEqual(expectedTools);
       const prompt = profile?.systemPrompt ?? "";
-      expect(prompt, name).toContain("Твои инструменты — Task, TodoRead и TodoWrite");
+      if (name === "start") {
+        expect(prompt, name).toContain(
+          "Твои инструменты — Task, TodoRead, TodoWrite, CapabilitySearch",
+        );
+        expect(prompt, name).toContain("CapabilitySearch { query }");
+      } else {
+        expect(prompt, name).toContain("Твои инструменты — Task, TodoRead и TodoWrite");
+      }
       expect(prompt, name).toContain("не исследу");
       expect(prompt, name).not.toContain("Read-only триаж");
     }
@@ -821,7 +840,7 @@ Review carefully.`,
     it("keeps delegation bounded by independent deliverables, not artificial nesting levels", () => {
       const prompt = startPrompt();
 
-      expect(prompt).toContain("Твои инструменты — Task, TodoRead и TodoWrite");
+      expect(prompt).toContain("Твои инструменты — Task, TodoRead, TodoWrite, CapabilitySearch");
       expect(prompt).toContain("Read/Glob/Grep/Skill/Bash/Write/Edit");
       expect(prompt).toContain("недоступны");
       expect(prompt).not.toContain("включая Read, Glob, Grep, Write, Edit, Bash");
@@ -1177,8 +1196,16 @@ describe("built-in role capability matrix", () => {
     "%s routes without reading or direct mutation tools",
     (name) => {
       const tools = toolsOf(name);
+      const expectedTools =
+        name === "start"
+          ? [...ROUTER_TOOLS, "CapabilitySearch", "InstallCapability", "SkillSearch", "SkillInstall"]
+          : ROUTER_TOOLS;
 
-      expect(tools).toEqual(ROUTER_TOOLS);
+      expect(tools).toEqual(expectedTools);
+      if (name === "start") {
+        expect(tools).toContain("CapabilitySearch");
+        expect(tools).toContain("InstallCapability");
+      }
       expect(tools).not.toContain("Read");
       expect(tools).not.toContain("Glob");
       expect(tools).not.toContain("Grep");

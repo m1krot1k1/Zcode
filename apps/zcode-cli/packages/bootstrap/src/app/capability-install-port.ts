@@ -2,6 +2,7 @@ import type {
   CapabilityInstallPort,
   CapabilityInstallRequest,
   CapabilityInstallResult,
+  CapabilityPluginSearchItem,
   Logger,
   McpPort,
   McpServerConfig,
@@ -9,7 +10,11 @@ import type {
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { parseMcpServerConfig, type ConfigResult } from "@zcode/adapters/config";
-import { installZCodeMarketplacePlugin, resolveZCodePlugins } from "../plugins.js";
+import {
+  getZCodePluginsOverview,
+  installZCodeMarketplacePlugin,
+  resolveZCodePlugins,
+} from "../plugins.js";
 
 
 /**
@@ -86,6 +91,53 @@ export function createCapabilityInstallPort(
   });
 
   return {
+    async searchPlugins(request) {
+      const overview = getZCodePluginsOverview(pluginOptions());
+      const terms = request.query
+        .toLowerCase()
+        .split(/\s+/u)
+        .map((term) => term.trim())
+        .filter((term) => term.length > 1);
+      const limit = Math.min(20, Math.max(1, request.limit ?? 10));
+      if (terms.length === 0) return { items: [] };
+      const seen = new Set<string>();
+      const ranked: Array<{ item: CapabilityPluginSearchItem; score: number }> = [];
+      for (const plugin of [...overview.availablePlugins, ...overview.restorableBuiltins]) {
+        if (seen.has(plugin.id)) continue;
+        seen.add(plugin.id);
+        const haystack = [
+          plugin.id,
+          plugin.name,
+          plugin.description ?? "",
+          ...(plugin.componentTypes ?? []),
+          JSON.stringify(plugin.listing ?? {}),
+        ]
+          .join(" ")
+          .toLowerCase();
+        const score = terms.reduce((total, term) => total + (haystack.includes(term) ? 1 : 0), 0);
+        if (score === 0) continue;
+        ranked.push({
+          score,
+          item: {
+            id: plugin.id,
+            name: plugin.name,
+            marketplace: plugin.marketplace,
+            pluginName: plugin.name,
+            ...(plugin.description
+              ? { description: plugin.description.slice(0, 240) }
+              : {}),
+            ...(plugin.version ? { version: plugin.version } : {}),
+            installed: plugin.installed,
+          },
+        });
+      }
+      ranked.sort(
+        (left, right) =>
+          right.score - left.score || Number(left.item.installed) - Number(right.item.installed),
+      );
+      return { items: ranked.slice(0, limit).map((entry) => entry.item) };
+    },
+
     async isInstalled(kind, id) {
       if (installed.has(key(kind, id))) return true;
       if (kind === "mcp") {

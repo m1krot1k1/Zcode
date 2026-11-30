@@ -44,7 +44,7 @@ import {
 import { isSubagentDispatchToolName } from "../compat.js";
 import { skillToolEntry } from "./skill.js";
 import { skillInstallToolEntry, skillSearchToolEntry } from "./skill-marketplace.js";
-import { capabilityInstallToolEntry } from "./capability-install.js";
+import { capabilityInstallToolEntry, capabilitySearchToolEntry } from "./capability-install.js";
 import { todoReadToolEntry, todoWriteToolEntry } from "./todo.js";
 import {
   cronCreateToolEntry,
@@ -130,6 +130,7 @@ export const builtInTools: ToolEntry[] = [
   skillSearchToolEntry,
   skillInstallToolEntry,
   capabilityInstallToolEntry,
+  capabilitySearchToolEntry,
   jsToolEntry,
   createWorkflowToolEntry,
   amendWorkflowToolEntry,

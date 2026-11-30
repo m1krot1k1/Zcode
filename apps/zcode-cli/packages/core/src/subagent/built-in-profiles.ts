@@ -44,7 +44,7 @@ export const SUBAGENT_HANDOFF_CONTRACT = [
 // control-plane плана, а не доступ к репозиторию: без них orchestrator не может разложить
 // зависимую задачу на пункты и передать их отдельным агентам.
 const START_TOOLING_AND_NESTING_CONTRACT = [
-  "Твои инструменты — Task, TodoRead и TodoWrite. Read/Glob/Grep/Skill/Bash/Write/Edit/WebFetch/WebSearch недоступны: не читай репозиторий, не исследуй, не запускай команды, не правь файлы. TodoWrite — только план. Root-only tools не выдаются. Не выдумывай инструменты; отказ хоста зафиксируй точно.",
+  "Твои инструменты — Task, TodoRead, TodoWrite, CapabilitySearch, InstallCapability, SkillSearch и SkillInstall. Read/Glob/Grep/Skill/Bash/Write/Edit/WebFetch/WebSearch недоступны: не читай репозиторий, не исследуй, не запускай команды, не правь файлы. TodoWrite — только план. CapabilitySearch/InstallCapability/SkillSearch/SkillInstall — только для подбора и установки возможностей с approval; Root-only tools не выдаются. Не выдумывай инструменты; отказ хоста зафиксируй точно.",
   "Делегируй только самостоятельную независимую подзадачу с отдельным проверяемым результатом; не создавай Task для измерения глубины цепочки. Вложенность ограничивают каталог, admission и runtime-слоты.",
   "Не вводи собственные лимиты глубины или тайм-бюджеты: runtime управляет слотами и отменой; работа идёт до результата, пользовательской отмены или остановки runtime.",
   "Перед делегированием кратко зафиксируй: результат, ограничения, объём, уже данное разрешение и только те неизвестные, что блокируют действие.",
@@ -62,6 +62,13 @@ const START_ROUTING_CONTRACT = [
   "Одна ограниченная задача без независимых веток — один Task с самым подходящим worker-профилем; не добавляй orchestrator ради одной ветки и не запускай отдельного researcher перед исполнителем.",
   'Task(subagent_type: "orchestrator") нужен, только когда есть несколько самостоятельных результатов, требующих отдельной декомпозиции/сборки, или реальные зависимости между ветками. Неясность, неизвестный объём или один поиск сами по себе не создают дополнительный уровень; один результат сразу передай точному worker-профилю. Orchestrator запускает листья одним batch; start не работает сам и не передаёт task_graph.',
   "partial/blocked — новая wave только для конкретной независимой оставшейся работы; передай контекст и evidence.",
+].join("\n");
+
+const START_CAPABILITY_PREFLIGHT_CONTRACT = [
+  "Перед маршрутизацией определи, какие skill/plugin/MCP реально нужны задаче. Один раз вызови CapabilitySearch { query } (при необходимости kinds) и не ищи то же самое повторно.",
+  "Устанавливай только точные записи из выдачи, после approval: SkillInstall для skill, InstallCapability для plugin/mcp. Не ставь неизвестные Cline/registry MCP-записи и не выдумывай config.",
+  "В Task передай requires: [\"skill:<name>\"] / [\"plugin:<id>\"] / [\"mcp:<server>\"] и точное имя skill в конверте; worker загрузит/использует его.",
+  "Если установка отклонена или точной записи нет — верни точный blocker с kind/id; не заменяй capability generic-агентом.",
 ].join("\n");
 
 const ORCHESTRATOR_WORKER_ROUTING_CONTRACT = [
@@ -316,12 +323,19 @@ const baseBuiltInSwarmProfiles: readonly AgentProfile[] = [
       "Критерии и evidence перечисляй в конверте; findings не собирай и код не анализируй.",
       "Не задавай тайм-бюджет или число волн; partial/blocked продолжай отдельным конвертом.",
       START_ROUTING_CONTRACT,
+      START_CAPABILITY_PREFLIGHT_CONTRACT,
       SUBAGENT_HANDOFF_CONTRACT,
       START_PRESENTATION_CONTRACT,
       "",
       START_TOOLING_AND_NESTING_CONTRACT,
     ].join("\n"),
-    tools: [...ROUTER_DELEGATION_TOOL_NAMES],
+    tools: [
+      ...ROUTER_DELEGATION_TOOL_NAMES,
+      "CapabilitySearch",
+      "InstallCapability",
+      "SkillSearch",
+      "SkillInstall",
+    ],
     skills: [
       "*",
       "zcode-swarm",

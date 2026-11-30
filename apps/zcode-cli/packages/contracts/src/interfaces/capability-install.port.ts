@@ -11,6 +11,21 @@ export interface CapabilityInstallRequest {
   scope?: "user" | "workspace";
 }
 
+export interface CapabilityPluginSearchItem {
+  id: string;
+  name: string;
+  marketplace: string;
+  /** Plugin name as the marketplace install command expects it. */
+  pluginName: string;
+  description?: string;
+  version?: string;
+  installed: boolean;
+}
+
+export interface CapabilityPluginSearchResult {
+  items: CapabilityPluginSearchItem[];
+}
+
 export interface CapabilityInstallResult {
   kind: CapabilityInstallKind;
   id: string;
@@ -31,4 +46,9 @@ export interface CapabilityInstallPort {
     request: CapabilityInstallRequest,
     options?: { signal?: AbortSignal },
   ): Promise<CapabilityInstallResult>;
+  /**
+   * Read-only marketplace lookup for CapabilitySearch. Only reviewed marketplace
+   * entries are returned; no install side effect.
+   */
+  searchPlugins?(request: { query: string; limit?: number }): Promise<CapabilityPluginSearchResult>;
 }

@@ -28,3 +28,22 @@ export const CapabilityInstallOutputSchema = z.object({
 });
 export type CapabilityInstallOutput = z.infer<typeof CapabilityInstallOutputSchema>;
 export const CapabilityInstallOutputJsonSchema = toToolJsonSchema(CapabilityInstallOutputSchema);
+
+
+// ============================================================
+// Capability search tool - skills.sh, plugin marketplace, curated MCP
+// ============================================================
+
+export const CAPABILITY_SEARCH_TOOL_NAME = "CapabilitySearch";
+
+export const CapabilitySearchInputSchema = z.object({
+  query: z.string().min(1).max(500),
+  kinds: z.array(z.enum(["skill", "plugin", "mcp"])).min(1).max(3).optional(),
+  limit: z.number().int().min(1).max(20).optional(),
+});
+export type CapabilitySearchInput = z.infer<typeof CapabilitySearchInputSchema>;
+export const CapabilitySearchInputJsonSchema = toToolJsonSchema(CapabilitySearchInputSchema);
+
+export const CapabilitySearchOutputSchema = z.string();
+export type CapabilitySearchOutput = z.infer<typeof CapabilitySearchOutputSchema>;
+export const CapabilitySearchOutputJsonSchema = toToolJsonSchema(CapabilitySearchOutputSchema);
