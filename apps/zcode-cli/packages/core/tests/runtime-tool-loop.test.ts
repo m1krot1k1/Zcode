@@ -3769,14 +3769,25 @@ describe("AgentRuntime tool loop", () => {
       },
     );
 
-    // `/start` без Composer toggle: Core сам включает явный swarm и передаёт planner
-    // исходную задачу, а leaf уходит в start-шлюз, не в оркестратор.
-    const result = await runtime.executeTurn("/start Проверь и исправь сборку", undefined, {});
+    // `/start` без Composer toggle: bootstrap сначала разворачивает built-in prompt,
+    // но передаёт исходный `/start ...` отдельным displayInput. Core сам включает
+    // явный swarm, передаёт planner исходную задачу, а leaf уходит в start-шлюз.
+    const expandedStartPrompt = [
+      "You are handling the built-in /start command in ZCode.",
+      "The user's task is: Проверь и исправь сборку",
+      "Use the ordinary typed Task tool to dispatch exactly the named profile below.",
+      "Required exact profile: start",
+      "At the root, call Task(start) only.",
+    ].join("\n\n");
+    const result = await runtime.executeTurn(expandedStartPrompt, undefined, {
+      displayInput: "/start Проверь и исправь сборку",
+    });
 
     expect(result.response).toBe("Краткий итог задачи через /start.");
     expect(requestedPrompts).toHaveLength(2);
     expect(requestedPrompts[0]).toContain("Entry mode: the user invoked /start");
     expect(requestedPrompts[0]).toContain("Проверь и исправь сборку");
+    expect(requestedPrompts[0]).not.toContain("Required exact profile: start");
     expect(requestedPrompts[1]).toContain("start routed the task to a worker");
     expect(requestedPrompts[1]).toContain("root is synthesis-only after child execution");
     expect(runTaskDag).toHaveBeenCalledTimes(1);
