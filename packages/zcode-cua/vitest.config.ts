@@ -5,7 +5,7 @@ export default defineConfig({
   root: import.meta.dirname,
   test: {
     name: "cua-runtime",
-    include: ["test/**/*.test.ts"],
+    include: ["test/**/*.test.ts", "contract/**/*.test.ts"],
     // 根项目已有普通与串行两组；独立分组避免不同 worker 数使整个单测入口退出。
     maxWorkers: 1,
     sequence: { groupOrder: 2 },

@@ -7,14 +7,6 @@
  * the SDK can map it to a typed `ComputerUseError` instead of parsing prose.
  */
 
-export function textResult(text) {
-  return { content: [{ type: "text", text }] };
-}
-
-export function jsonResult(value) {
-  return { content: [{ type: "text", text: JSON.stringify(value) } ] };
-}
-
 export function actionResult(receipt = {}) {
   return {
     content: [],
@@ -55,14 +47,6 @@ export class CuaRuntimeError extends Error {
     this.code = code;
     this.details = details;
   }
-}
-
-export function unsupportedPlatform(platform) {
-  return new CuaRuntimeError(
-    "cua_unavailable",
-    `Computer Use is not implemented for ${platform} in this build.`,
-    { platform },
-  );
 }
 
 /** Normalizes anything thrown by a backend into the wire error envelope. */
