@@ -22,6 +22,60 @@ type TcpConnectionListener = (
   reject: () => void,
 ) => void;
 
+/**
+ * Remote port for the egress forward.
+ *
+ * `forwardIn(..., 0)` asks sshd to pick a free port, and OpenSSH does that — but
+ * servers that reject port 0 answer `Unable to bind to 127.0.0.1:0`, which left
+ * the relay uninstalled and a remote without internet unable to reach any
+ * provider. Port 0 stays the first choice; on rejection we retry with concrete
+ * high ports until sshd accepts one.
+ */
+export async function requestRemoteForwardPort(
+  forwardIn: (
+    address: string,
+    port: number,
+    cb: (error?: Error, assigned?: number) => void,
+  ) => void,
+  random: () => number = Math.random,
+): Promise<number> {
+  const seen = new Set<number>([0]);
+  const candidates = [0];
+  for (let index = 0; index < 6; index += 1) {
+    let port = 0;
+    for (let tries = 0; tries < 20; tries += 1) {
+      port = 40_000 + Math.floor(random() * 20_000);
+      if (!seen.has(port)) break;
+    }
+    if (seen.has(port)) continue;
+    seen.add(port);
+    candidates.push(port);
+  }
+
+  let lastError: unknown;
+  for (const port of candidates) {
+    try {
+      return await new Promise<number>((resolve, reject) => {
+        forwardIn("127.0.0.1", port, (error, assigned) => {
+          if (error) {
+            reject(error);
+            return;
+          }
+          const chosen = typeof assigned === "number" && assigned > 0 ? assigned : port;
+          if (chosen <= 0) {
+            reject(new Error("ssh server did not assign a remote egress port"));
+            return;
+          }
+          resolve(chosen);
+        });
+      });
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
 export class SshEgressExposure {
   private relay: EgressRelay | undefined;
   private forwardPort: number | undefined;
@@ -95,19 +149,7 @@ export class SshEgressExposure {
       }
     ).forwardIn.bind(this.client);
 
-    const assignedPort = await new Promise<number>((resolve, reject) => {
-      forwardIn("127.0.0.1", 0, (error, port) => {
-        if (error) {
-          reject(error);
-          return;
-        }
-        if (typeof port !== "number" || port <= 0) {
-          reject(new Error("ssh server did not assign a remote egress port"));
-          return;
-        }
-        resolve(port);
-      });
-    });
+    const assignedPort = await requestRemoteForwardPort(forwardIn);
 
     // The connection was replaced while this forward was being requested: the
     // port belongs to a dead generation, so drop it instead of publishing a

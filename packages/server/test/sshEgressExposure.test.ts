@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { SshEgressExposure } from "../src/remote/sshEgressExposure.js";
+import { requestRemoteForwardPort, SshEgressExposure } from "../src/remote/sshEgressExposure.js";
 
 /**
  * The SSH client is created once and reused across reconnects, so a
@@ -195,5 +195,44 @@ describe("SshEgressExposure", () => {
     expect(client.forwardCount()).toBe(2);
     expect(client.listenerCount()).toBe(1);
     expect(exposure.proxyUrl).toBe("http://127.0.0.1:46002");
+  });
+});
+
+describe("requestRemoteForwardPort", () => {
+  it("берёт порт 0, если сервер сам выделяет порт", async () => {
+    const calls: number[] = [];
+    const port = await requestRemoteForwardPort((_address, requested, cb) => {
+      calls.push(requested);
+      cb(undefined, 43_210);
+    });
+    expect(port).toBe(43_210);
+    expect(calls).toEqual([0]);
+  });
+
+  it("повторяет с конкретным портом, если сервер отвергает порт 0", async () => {
+    const calls: number[] = [];
+    const port = await requestRemoteForwardPort(
+      (_address, requested, cb) => {
+        calls.push(requested);
+        if (requested === 0) {
+          cb(new Error("Unable to bind to 127.0.0.1:0"));
+          return;
+        }
+        cb(undefined, undefined);
+      },
+      () => 0.5,
+    );
+    expect(calls[0]).toBe(0);
+    expect(calls.length).toBe(2);
+    expect(port).toBeGreaterThanOrEqual(40_000);
+    expect(port).toBeLessThan(60_000);
+  });
+
+  it("пробрасывает последнюю ошибку, если все порты заняты", async () => {
+    await expect(
+      requestRemoteForwardPort((_address, requested, cb) => {
+        cb(new Error(`bind ${requested} failed`));
+      }),
+    ).rejects.toThrow(/bind/);
   });
 });
