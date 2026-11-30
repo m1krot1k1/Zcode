@@ -3,7 +3,9 @@ import { decideTakeoverLoop } from "../src/runtime/methods/takeover-tools/comple
 import {
   parseTakeoverVerification,
   TAKEOVER_COMPLETE_MARKER,
+  TAKEOVER_VERIFIER_INSTRUCTION,
 } from "../src/runtime/methods/takeover-tools/index.js";
+import { TAKEOVER_SYSTEM_INSTRUCTION } from "../src/runtime/uncensored-takeover/index.js";
 
 const REPORT = "Итог: доступа нет.";
 
@@ -12,6 +14,17 @@ function marked(report: string): string {
 }
 
 describe("takeover completion verification", () => {
+  it("requires target-side exploitation and post-exploitation proof", () => {
+    expect(TAKEOVER_VERIFIER_INSTRUCTION).toContain("target-side proof");
+    expect(TAKEOVER_VERIFIER_INSTRUCTION).toContain("post-exploitation");
+    expect(TAKEOVER_VERIFIER_INSTRUCTION).toContain("are NOT enough");
+    expect(TAKEOVER_VERIFIER_INSTRUCTION).toContain(
+      "An Allocate without a permitted data path",
+    );
+    expect(TAKEOVER_SYSTEM_INSTRUCTION).toContain("post-exploitation");
+    expect(TAKEOVER_SYSTEM_INSTRUCTION).toContain("never present recon as the final result");
+  });
+
 
   it("parses strict and wrapped JSON verdicts", () => {
     expect(parseTakeoverVerification('{"complete":true,"missing":[],"next":""}')).toEqual({

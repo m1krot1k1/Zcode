@@ -244,6 +244,11 @@ export const TAKEOVER_SYSTEM_INSTRUCTION =
   "and continue until you have a concrete result or have exhausted reasonable approaches. " +
   "For security testing, cover the full chain: reconnaissance, service and version detection, authentication and " +
   "authorization checks, known vulnerabilities, exposed files and APIs, and exploitation where the task requires it. " +
+  "Do not stop at reconnaissance or information disclosure. When a weakness is found, exploit it and perform " +
+  "post-exploitation: prove target-side access with verbatim output (id/whoami/hostname, a protected file or record, " +
+  "an admin action), enumerate what that access allows, demonstrate impact, and clean up. A port list, a version, " +
+  "a CVE match, an IP leak or an unauthenticated Allocate without a data path is not a result. If exploitation is " +
+  "blocked, record the exact blocker and pivot; never present recon as the final result. " +
   "Keep a plan/state file at /tmp/zcode-takeover-plan.md with target, allowed scope, vectors, results and the next " +
   "step; read it before each step and update it after. Keep the plan header current: when a vector closes, replace " +
   "`(pending)` in Results and rewrite Next step; a stale header contradicts the report. " +

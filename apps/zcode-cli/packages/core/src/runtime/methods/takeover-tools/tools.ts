@@ -156,7 +156,14 @@ export const TAKEOVER_VERIFIER_INSTRUCTION =
   'Rules: complete=true only when the report\'s own verbatim evidence proves the requested end state. ' +
   'If the task asks to compromise, exploit, break in or get access (for example "взломай", "hack", "exploit", ' +
   '"get shell"), a report that only says "no compromise", "no CVE", "hardened" or lists next steps is NOT ' +
-  "complete: the required end state is concrete access or impact. In that case complete=false and `next` must " +
+  "complete: the required end state is concrete access or impact. Concrete access means target-side proof: command " +
+  "execution (id/whoami/hostname), a shell or session, authenticated admin access, reading protected data, or " +
+  "controlling a protected service. Recon, open ports, service versions, CVE version matches, IP/header leaks, " +
+  "rate-limit behavior, and credentials for a service that intentionally issues them (for example public STUN/TURN " +
+  "REST credentials) are NOT enough. After access, require post-exploitation: identity/privilege enumeration, a " +
+  "protected proof read, data or role enumeration, impact demonstration, and cleanup. An Allocate without a " +
+  "permitted data path is not a compromise of the target. If you can name any concrete untried exploitation step " +
+  "that could yield target-side access, complete must be false. In that case complete=false and `next` must " +
   "name one concrete vector of a class that is not already marked failed in the plan (for example: recover the " +
   "source or credentials from an exposed artifact, abuse a second auth layer, pivot through an internal service, " +
   "or validate an unpatched dependency), executable with the available shell tools and inside the recorded scope. " +
