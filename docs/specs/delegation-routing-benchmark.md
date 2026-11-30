@@ -99,7 +99,7 @@ records, use `scripts/delegation-routing-benchmark-real.mjs` (npm script
 workspaces for both arms, runs hidden acceptance checks, records per-run evidence, and
 writes aggregated `baseline.jsonl`, `candidate.jsonl`, `runs.jsonl`, `meta.json` and the
 gate report. The protocol and fixtures are specified in
-[`2026-11-21-delegation-routing-benchmark-real-run.md`](./2026-11-21-delegation-routing-benchmark-real-run.md).
+[`delegation-routing-benchmark-real-run.md`](./delegation-routing-benchmark-real-run.md).
 
 ## Limitations
 

@@ -55,6 +55,15 @@ test("toRelativePath 过滤外部链接、纯锚点与占位符，并去掉锚�
   assert.equal(toRelativePath("guide/page.md?plain=1"), "guide/page.md");
 });
 
+test("toRelativePath 剥离编辑器行号后缀，不动真实路径", () => {
+  assert.equal(toRelativePath("packages/ui/src/a.ts:42"), "packages/ui/src/a.ts");
+  assert.equal(toRelativePath("packages/ui/src/a.ts:L42"), "packages/ui/src/a.ts");
+  assert.equal(toRelativePath("packages/ui/src/a.ts:42-58"), "packages/ui/src/a.ts");
+  assert.equal(toRelativePath("scripts/run.mjs:12#L3"), "scripts/run.mjs");
+  assert.equal(toRelativePath("./docs/2026-11-21-report.md"), "./docs/2026-11-21-report.md");
+  assert.equal(toRelativePath("docs/v1:notes.md"), "docs/v1:notes.md");
+});
+
 test("inScope 只收根目录与 docs/ 下的 Markdown，跳过上游镜像", () => {
   assert.equal(inScope("README.md"), true);
   assert.equal(inScope("docs/a/b.md"), true);
@@ -106,4 +115,41 @@ test("相对路径从文件所在目录解析，而不是仓库根目录", () =>
 
   const result = runGate(root);
   assert.equal(result.status, 0, result.stderr);
+});
+
+test("文档目录解析失败后回退到仓库根，兼容 `packages/...` 写法", () => {
+  const root = makeRepo({
+    // 历史审计报告把代码路径写成仓库根相对路径，而不是 ../../packages/...
+    "docs/spec.md": "[代码](packages/shared/src/index.ts:12)\n[文档](docs/guide/intro.md)\n",
+    "packages/shared/src/index.ts": "export {};\n",
+    "docs/guide/intro.md": "# intro\n",
+  });
+
+  const result = runGate(root);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test("行号后缀与根回退不会放过真实失效链接", () => {
+  const root = makeRepo({
+    "docs/page.md": "[缺失](missing/file.ts:10)\n[越界](../../outside.md)\n",
+  });
+
+  const result = runGate(root);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /docs\/page\.md:1 -> missing\/file\.ts:10/);
+  assert.match(result.stderr, /docs\/page\.md:2 -> \.\.\/\.\.\/outside\.md/);
+});
+
+test("历史报告 allowlist 只精确匹配已登记目标，不豁免同文档的新断链", () => {
+  const root = makeRepo({
+    "docs/architecture/stage1-forensic-audit-and-baseline.md": "[新断链](removed-later.ts)\n",
+  });
+
+  const result = runGate(root);
+  assert.equal(result.status, 1);
+  // 登记项全部未命中，报告为失效登记；关键是被引用的新断链必须进入 broken 列表。
+  assert.match(
+    result.stderr,
+    /docs\/architecture\/stage1-forensic-audit-and-baseline\.md:1 -> removed-later\.ts/,
+  );
 });

@@ -11,15 +11,21 @@
 
 ## 质量门禁（`checks.yml`）
 
-触发：`pull_request`，以及推送到 `dev` 或 `main`。同一 PR/分支的新提交通过 `concurrency`
-取消上一轮运行。Node 固定 `24.14.0`，pnpm 固定 `10.33.2`，依赖安装统一使用
+触发：`pull_request`（目标 `dev` 或 `main`），以及推送到 `dev` 或 `main`；`workflow_dispatch`
+保留手动入口，可传 `base_ref` 指定 affected 单测的比较基线（默认 `origin/dev`）。同一 PR/分支的
+新提交通过 `concurrency` 取消上一轮运行。Node 固定 `24.14.0`，pnpm 固定 `10.33.2`，依赖安装统一使用
 `pnpm install --frozen-lockfile`，pnpm store 由 `actions/setup-node` 的 `cache: pnpm` 复用。
 
-| job             | 触发    | 命令                                                                                         |
-| --------------- | ------- | -------------------------------------------------------------------------------------------- |
-| `static`        | 全部    | `pnpm typecheck`、`pnpm lint`、`pnpm architecture:check`、`node scripts/check-doc-links.mjs` |
-| `unit-affected` | 仅 PR   | `pnpm test:unit:affected --base origin/<base>`（checkout `fetch-depth: 0`）                  |
-| `unit-full`     | 仅 push | `pnpm test:unit -- --shard=<n>/4`，4 个 shard 并行                                           |
+| job             | 触发          | 命令                                                                                                                                |
+| --------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `static`        | 全部          | `pnpm typecheck`、`pnpm lint`、`pnpm architecture:check`、`pnpm test:architecture`、`pnpm knip`、`node scripts/check-doc-links.mjs` |
+| `unit-affected` | PR 与手动触发 | `pnpm test:unit:affected --base <base_ref>`（checkout `fetch-depth: 0`）                                                            |
+| `unit-full`     | 仅 push       | `pnpm test:unit -- --shard=<n>/4`，4 个 shard 并行                                                                                  |
+
+`unit-affected` 在 PR 上以 `origin/<base_ref>` 为基线，手动触发时用 `base_ref` 输入；`unit-full`
+只在 push 到集成分支时运行。`static` 里的 `pnpm knip` 与 `pnpm test:architecture` 与本地命令一致，
+基线文件是 `scripts/knip-baseline.json`。`pnpm fmt:check` 暂不进 CI：仓库仍有大量未格式化文件，
+先保持门禁结果可复现。
 
 单测入口与 include/exclude 规则见 [单测质量与删减规格](testing/unit-test-quality.md)。
 `pnpm test:unit` 已排除 `packages/desktop/test/e2e/**`；`checks.yml` 不运行桌面 E2E、打包、

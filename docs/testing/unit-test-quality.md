@@ -74,9 +74,10 @@ CI 由 `.github/workflows/checks.yml` 执行，触发条件为 `pull_request` �
 `pnpm install --frozen-lockfile`，`concurrency` 按 PR/分支取消旧运行，pnpm store 通过
 `actions/setup-node` 缓存：
 
-- `static`：`pnpm typecheck`、`pnpm lint`、`pnpm architecture:check`、
-  `node scripts/check-doc-links.mjs`。
-- `unit-affected`（仅 PR）：`pnpm test:unit:affected --base origin/<base>`，checkout 使用
+- `static`：`pnpm typecheck`、`pnpm lint`、`pnpm architecture:check`、`pnpm test:architecture`、
+  `pnpm knip`、`node scripts/check-doc-links.mjs`。
+- `unit-affected`（PR 与手动触发）：PR 上用 `pnpm test:unit:affected --base origin/<base>`，
+  手动触发用 `workflow_dispatch` 的 `base_ref` 输入（默认 `origin/dev`）；checkout 使用
   `fetch-depth: 0` 以解析基线。
 - `unit-full`（仅 push）：`pnpm test:unit` 按 4 个 shard 并行，命令为
   `pnpm test:unit -- --shard=<n>/4`。

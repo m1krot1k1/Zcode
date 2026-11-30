@@ -1,12 +1,21 @@
 name: Checks
 
-# 质量门禁（typecheck / lint / unit / knip）。
-# 只手动触发：仓库策略要求 hosted runners 在 Actions 计费不可用期间保持
-# manual-only（见 scripts/test/prism-candidate-workflow.test.mjs），否则 tag/push
-# 会不断生成失败的 hosted run。需要时在 Actions 页面手动 Run workflow。
+# 质量门禁：PR 与 dev/main push 都会运行，workflow_dispatch 保留手动入口。
+# 跨平台 Preview 发布工作流仍是 manual-only（见 docs/testing/github-actions-billing.md），
+# 本工作流只读取仓库内容，不发布任何产物。
 # 桌面 E2E 不在本工作流内（见 packages/desktop 的 test:e2e 入口）。
 on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
   workflow_dispatch:
+    inputs:
+      base_ref:
+        description: "Affected 单测的比较基线（默认 origin/dev）"
+        required: false
+        type: string
+        default: origin/dev
 
 permissions:
   contents: read
@@ -56,12 +65,19 @@ jobs:
       - name: Architecture boundaries
         run: pnpm architecture:check
 
+      - name: Architecture governance tests
+        run: pnpm test:architecture
+
+      - name: Unused dependencies and exports
+        run: pnpm knip
+
       - name: Documentation links
         run: node scripts/check-doc-links.mjs
 
   unit-affected:
     name: Unit tests (affected)
-    if: github.event_name == 'pull_request'
+    # push 走全量分片；PR 和手动触发都跑 affected。
+    if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -89,7 +105,8 @@ jobs:
 
       - name: Run affected unit tests
         env:
-          BASE_REF: origin/${{ github.base_ref }}
+          # PR 以目标分支为基线；手动触发用输入值（默认 origin/dev）。
+          BASE_REF: ${{ inputs.base_ref || (github.event_name == 'pull_request' && format('origin/{0}', github.base_ref)) || 'origin/dev' }}
         run: pnpm test:unit:affected --base "$BASE_REF"
 
   unit-full:
