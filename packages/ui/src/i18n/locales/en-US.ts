@@ -8958,7 +8958,7 @@ const enUS: Record<string, string> = {
   "cuaPermission.status.unknown": "Unknown",
   "cuaPermission.status.helperUnavailable": "The Helper permission state is unavailable",
   "cuaPermission.status.helperUnavailableDescription":
-    "The permission state could not be read. This build may not include the Computer Use Helper; install it and check again.",
+    "The Helper state is unavailable, but agent Computer Use runs on the open runtime and does not need the Helper. Grant ZCode Accessibility and Screen Recording.",
   "cuaPermission.status.retry": "Check again",
   "cuaPermission.status.stale": "Authorization needs verification",
   "cuaPermission.status.verifying": "Granted, verifying",

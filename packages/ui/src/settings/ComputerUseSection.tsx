@@ -766,50 +766,56 @@ export function ComputerUseSection({
           {/* macOS 权限引导只保留在 Settings 内，CUA 操作与工具审批流不再自动弹权限 modal。 */}
           {!macOsBelowCuaFloor ? (
             <SettingsGroupCard>
-              <SettingsRow
-                controlLayout="wide"
-                label={intl.formatMessage({
-                  id: "cuaPermission.perm.accessibility",
-                })}
-                description={intl.formatMessage({
-                  id: "cuaPermission.perm.accessibility.purpose",
-                })}
-                control={renderPermissionBadge(
-                  "accessibility",
-                  acc,
-                  availableStatus?.accessibility,
-                )}
-                detail={
-                  availableStatus?.accessibility === "granted"
-                    ? undefined
-                    : availableStatus?.accessibility === "stale"
-                      ? renderRestartDetail()
-                      : renderGrantDetail("accessibility", "chat.cuaPermission.openAccessibility")
-                }
-              />
-              <SettingsRow
-                controlLayout="wide"
-                label={intl.formatMessage({
-                  id: "cuaPermission.perm.screenRecording",
-                })}
-                description={intl.formatMessage({
-                  id: "cuaPermission.perm.screenRecording.purpose",
-                })}
-                control={renderPermissionBadge(
-                  "screen_recording",
-                  screenPerm,
-                  availableStatus?.screenRecording,
-                )}
-                detail={
-                  availableStatus?.screenRecording === "granted"
-                    ? undefined
-                    : renderGrantDetail(
-                        "screen_recording",
-                        "chat.cuaPermission.openScreenRecording",
-                      )
-                }
-              />
-              {!availableStatus && settled ? (
+              {availableStatus ? (
+                <>
+                  <SettingsRow
+                    controlLayout="wide"
+                    label={intl.formatMessage({
+                      id: "cuaPermission.perm.accessibility",
+                    })}
+                    description={intl.formatMessage({
+                      id: "cuaPermission.perm.accessibility.purpose",
+                    })}
+                    control={renderPermissionBadge(
+                      "accessibility",
+                      acc,
+                      availableStatus?.accessibility,
+                    )}
+                    detail={
+                      availableStatus?.accessibility === "granted"
+                        ? undefined
+                        : availableStatus?.accessibility === "stale"
+                          ? renderRestartDetail()
+                          : renderGrantDetail(
+                              "accessibility",
+                              "chat.cuaPermission.openAccessibility",
+                            )
+                    }
+                  />
+                  <SettingsRow
+                    controlLayout="wide"
+                    label={intl.formatMessage({
+                      id: "cuaPermission.perm.screenRecording",
+                    })}
+                    description={intl.formatMessage({
+                      id: "cuaPermission.perm.screenRecording.purpose",
+                    })}
+                    control={renderPermissionBadge(
+                      "screen_recording",
+                      screenPerm,
+                      availableStatus?.screenRecording,
+                    )}
+                    detail={
+                      availableStatus?.screenRecording === "granted"
+                        ? undefined
+                        : renderGrantDetail(
+                            "screen_recording",
+                            "chat.cuaPermission.openScreenRecording",
+                          )
+                    }
+                  />
+                </>
+              ) : (
                 <SettingsRow
                   controlLayout="wide"
                   label={intl.formatMessage({ id: "cuaPermission.status.helperUnavailable" })}
@@ -821,13 +827,16 @@ export function ComputerUseSection({
                       type="button"
                       variant="outline"
                       size="sm"
+                      disabled={!settled}
                       onClick={() => void refresh()}
                     >
-                      {intl.formatMessage({ id: "cuaPermission.status.retry" })}
+                      {intl.formatMessage({
+                        id: settled ? "cuaPermission.status.retry" : "common.loading",
+                      })}
                     </Button>
                   }
                 />
-              ) : null}
+              )}
             </SettingsGroupCard>
           ) : null}
         </>

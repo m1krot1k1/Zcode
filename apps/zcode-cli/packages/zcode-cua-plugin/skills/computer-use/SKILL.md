@@ -14,6 +14,16 @@ Read or operate the UI of native apps on the user's computer.
   technology.
 - Main agent only. Never delegate Computer Use to a subagent.
 
+## Open runtime behavior
+
+- `getApp`/`getAXState` bring the target app forward: macOS System Events only
+  exposes windows for the active app. Expect the app to become frontmost.
+- macOS needs Accessibility permission for the tree and actions, and Screen
+  Recording only for pixels. If a screenshot is unavailable, keep working on
+  element indices instead of activating the app again.
+- A session stopped with `stop_computer_control` stays stopped until the user
+  grants access again and a new `request_access` succeeds.
+
 ## Bootstrap every call
 
 Each `mcp__node_repl__js` call runs in a fresh Worker. Globals, imports, module

@@ -8478,7 +8478,7 @@ const zhCN: Record<string, string> = {
   "cuaPermission.status.unknown": "未知",
   "cuaPermission.status.helperUnavailable": "无法读取 Helper 权限状态",
   "cuaPermission.status.helperUnavailableDescription":
-    "无法读取权限状态。此构建可能不包含 Computer Use Helper；安装后请重新检查。",
+    "无法读取 Helper 状态，但 Agent 的 Computer Use 使用开放运行时，不需要 Helper。请为 ZCode 授予辅助功能和屏幕录制权限。",
   "cuaPermission.status.retry": "重新检查",
   "cuaPermission.status.stale": "授权状态需要重新确认",
   "cuaPermission.status.verifying": "已授权，正在验证",

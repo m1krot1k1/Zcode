@@ -29,6 +29,12 @@ export interface ComputerUseRuntimeOptions {
   refreshMarkerPath?: string;
   ensureBrokerAvailable?: () => Promise<void>;
   env?: Record<string, string | undefined>;
+  /** Override the host platform (tests). Defaults to `process.platform`. */
+  platform?: NodeJS.Platform | string;
+  /** Optional diagnostic logger; the runtime never logs tool payloads. */
+  logger?: { warn?: (message: string, details?: unknown) => void };
+  /** Test seam: inject a backend instead of the platform backend. */
+  backend?: unknown;
 }
 
 export declare function createComputerUseRuntime(

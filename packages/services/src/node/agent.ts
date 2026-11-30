@@ -232,7 +232,14 @@ export function createAgentServices(
           };
       const cuaPluginEnabled = isCuaEnabledForContext(context);
       let cuaProductHelperEnv: Record<string, string> = {};
-      if (cuaPluginEnabled && (process.platform === "darwin" || process.platform === "win32")) {
+      // Linux uses the same open runtime: it never needs a Helper socket, but the
+      // node_repl host only creates a runtime when this env is present.
+      if (
+        cuaPluginEnabled &&
+        (process.platform === "darwin" ||
+          process.platform === "win32" ||
+          process.platform === "linux")
+      ) {
         const brokerSocket =
           process.platform === "win32" ? getStableCuaPipeName() : resolveBrokerSocketPath();
         cuaProductHelperEnv = {

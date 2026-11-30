@@ -7055,7 +7055,7 @@
   "cuaPermission.status.missing": "Не предоставлено",
   "cuaPermission.status.unknown": "Неизвестно",
   "cuaPermission.status.helperUnavailable": "Состояние разрешений Helper недоступно",
-  "cuaPermission.status.helperUnavailableDescription": "Не удалось прочитать состояние разрешений. Эта сборка может не включать Computer Use Helper; после установки Helper повторите проверку.",
+  "cuaPermission.status.helperUnavailableDescription": "Статус Helper недоступен, но агентский Computer Use работает через открытый runtime и Helper не требует. Выдайте ZCode доступ в «Универсальном доступе» и «Записи экрана».",
   "cuaPermission.status.retry": "Проверить снова",
   "cuaPermission.status.stale": "Нужно проверить разрешение",
   "cuaPermission.status.verifying": "Предоставлено; идёт проверка",
