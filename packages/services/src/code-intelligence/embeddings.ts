@@ -44,8 +44,8 @@ function normalizeEmbeddingEndpoint(provider: EmbeddingProvider, parsed: URL): s
   if (path === "") {
     return `${parsed.origin}${provider === "ollama" ? "/api/embeddings" : "/v1/embeddings"}`;
   }
-  if (provider === "openai-compatible" && path === "/v1") {
-    return `${parsed.origin}/v1/embeddings`;
+  if (provider === "openai-compatible" && path.endsWith("/v1")) {
+    return `${parsed.origin}${path}/embeddings`;
   }
   if (provider === "ollama" && path === "/api") {
     return `${parsed.origin}/api/embeddings`;

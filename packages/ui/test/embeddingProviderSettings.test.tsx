@@ -101,10 +101,12 @@ describe("Embedding provider settings", () => {
       if (typeof params.apiKey === "string") savedToken = true;
       return status(savedToken);
     });
+    const indexWorkspace = vi.fn(async () => status(savedToken));
     const codeIndex = {
       getStatus,
       testEmbeddingConfig,
       setEmbeddingConfig,
+      indexWorkspace,
     } as unknown as CodeIntelligenceService;
 
     render(
@@ -127,6 +129,9 @@ describe("Embedding provider settings", () => {
     );
     expect((tokenInput as HTMLInputElement).value).toBe("");
     expect(tokenInput.getAttribute("placeholder")).toBe("Saved · leave blank to keep");
+    expect(indexWorkspace).toHaveBeenCalledWith(
+      expect.objectContaining({ ...workspaceRef, force: true }),
+    );
 
     fireEvent.click(screen.getByTestId("agent-workbench-test-embedding"));
     expect(await screen.findByText("Connected · 1024 dimensions in 12 ms")).toBeTruthy();

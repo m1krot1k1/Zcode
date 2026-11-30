@@ -540,30 +540,34 @@ export function createCodeIntelligenceService(
       const workspace = resolveWorkspace(params);
       // Валидация до записи: контракт обещает отказ на недопустимый endpoint/model.
       const cleared = params.provider === null || params.endpoint === null || params.model === null;
+      let endpointForWrite = params.endpoint;
       if (!cleared && params.endpoint && params.model) {
-        validateEmbeddingConfig(params.provider, params.endpoint, params.model);
+        const normalized = validateEmbeddingConfig(params.provider, params.endpoint, params.model);
+        endpointForWrite = normalized.endpoint ?? params.endpoint;
       }
       const providerKey =
         params.useProviderCredentials && typeof params.apiKey !== "string" && !cleared
           ? await resolveProviderApiKey(params.endpoint ?? undefined)
           : undefined;
+      const persistedParams =
+        endpointForWrite !== params.endpoint ? { ...params, endpoint: endpointForWrite } : params;
       await writeEmbeddingSettings(
         credentialService,
         workspace.key,
-        providerKey ? { ...params, apiKey: providerKey } : params,
+        providerKey ? { ...persistedParams, apiKey: providerKey } : persistedParams,
         indexRootDir,
       );
       await client
         .embeddingConfig({
           ...refOf(params),
           ...(params.provider !== undefined ? { provider: params.provider } : {}),
-          ...(params.endpoint !== undefined ? { endpoint: params.endpoint } : {}),
+          ...(params.endpoint !== undefined ? { endpoint: endpointForWrite } : {}),
           ...(params.model !== undefined ? { model: params.model } : {}),
           ...(params.apiKey !== undefined ? { apiKeyConfigured: params.apiKey !== null } : {}),
           clearVectors: cleared,
         })
         .catch(() => undefined);
-      return statusOf(params);
+      return statusOf(persistedParams);
     },
 
     async clearIndex(params) {

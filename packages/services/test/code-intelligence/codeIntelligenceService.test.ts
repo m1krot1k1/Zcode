@@ -487,6 +487,23 @@ describe("code intelligence embedding configuration", () => {
     expect(credentialService.delete).toHaveBeenCalledWith(key);
   });
 
+  it("normalizes an OpenCode base endpoint to the embeddings path before persisting", async () => {
+    const { workspacePath, service } = await createTestService();
+
+    const status = await service.setEmbeddingConfig({
+      workspacePath,
+      provider: "openai-compatible",
+      endpoint: "https://opencode.ai/inference/go/openai/v1",
+      model: "qwen3-embedding-8b",
+    });
+
+    expect(status.embedding).toMatchObject({
+      configured: true,
+      endpoint: "https://opencode.ai/inference/go/openai/v1/embeddings",
+      model: "qwen3-embedding-8b",
+    });
+  });
+
   it("reuses the Host-saved token after a successful transient probe over the service RPC", async () => {
     const root = await mkdtemp(join(tmpdir(), "zcode-code-intelligence-rpc-credentials-"));
     temporaryRoots.push(root);

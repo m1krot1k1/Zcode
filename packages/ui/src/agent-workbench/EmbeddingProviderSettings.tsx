@@ -28,8 +28,8 @@ const OPENAI_ENDPOINT = "https://openrouter.ai/api/v1/embeddings";
  * text-embedding family. A user with a connected OpenCode provider can reuse
  * that provider's key for the same origin instead of pasting it again.
  */
-const OPENCODE_GO_ENDPOINT = "https://opencode.ai/inference/go/openai/v1";
-const OPENCODE_ZEN_ENDPOINT = "https://opencode.ai/inference/openai/v1";
+const OPENCODE_GO_ENDPOINT = "https://opencode.ai/inference/go/openai/v1/embeddings";
+const OPENCODE_ZEN_ENDPOINT = "https://opencode.ai/inference/openai/v1/embeddings";
 
 type EmbeddingPreset = "ollama" | "opencode-go" | "opencode-zen" | "openrouter" | "custom";
 
@@ -235,7 +235,7 @@ export function EmbeddingProviderSettings({
     setBusy("save");
     setMessage(null);
     try {
-      await codeIndex.setEmbeddingConfig({
+      const savedStatus = await codeIndex.setEmbeddingConfig({
         ...workspaceRef,
         provider,
         endpoint: endpoint.trim(),
@@ -245,8 +245,16 @@ export function EmbeddingProviderSettings({
       });
       setApiKey("");
       setUseProviderCredentials(false);
+      setStatus(savedStatus);
       await updateStatus();
       setMessage({ text: copy("settings.embedding.saved"), ok: true });
+      // Saving a provider does not itself rebuild vectors; without this the panel
+      // stayed "pending" until the user found a separate index action. Rebuild in
+      // the background so a corrected endpoint actually produces an index.
+      const rebuilt = codeIndex.indexWorkspace?.({ ...workspaceRef, force: true });
+      if (rebuilt) {
+        void rebuilt.then((next) => setStatus(next)).catch(() => undefined);
+      }
     } catch {
       setMessage({ text: copy("settings.embedding.saveFailed"), ok: false });
     } finally {
