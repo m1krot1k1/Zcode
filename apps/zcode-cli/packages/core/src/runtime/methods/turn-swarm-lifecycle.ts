@@ -26,6 +26,7 @@ import {
   SWARM_CHILD_RESULT_MAX_BYTES,
   truncateUtf8,
   type SwarmDurableRun,
+  type SwarmFallbackRole,
   type SwarmOrchestratorFallbackOutcome,
   type SwarmRunPolicy,
 } from "./turn-swarm-types.js";
@@ -397,18 +398,17 @@ async function publishSwarmPlanningFallback(ctx: SwarmRunContext, summary: strin
  * orchestrator-узлу через штатный DAG runner, чтобы сохранить тот же журнал,
  * lineage и recovery-контракт, что у обычного плана.
  */
-async function runSwarmOrchestratorFallback(
+async function runSwarmNamedFallback(
   ctx: SwarmRunContext,
+  role: SwarmFallbackRole,
 ): Promise<SwarmOrchestratorFallbackOutcome> {
   const { runtime, loopState, policy, lifecycle, task } = ctx;
   const rootSessionID = getRootSessionIdForSwarm(ctx);
-  const orchestratorProfile = ctx.swarmAgentProfiles.find(
-    (profile) => profile.name === "orchestrator",
-  );
-  if (!orchestratorProfile) {
+  const fallbackProfile = ctx.swarmAgentProfiles.find((profile) => profile.name === role);
+  if (!fallbackProfile) {
     return {
       status: "unavailable",
-      reason: "в каноническом каталоге ролей нет orchestrator",
+      reason: `в каноническом каталоге ролей нет ${role}`,
     };
   }
   const subagentPort = runtime.subagentPort;
@@ -439,10 +439,10 @@ async function runSwarmOrchestratorFallback(
   const graph = AgentTaskGraphSchema.parse({
     nodes: [
       {
-        id: "orchestrator-fallback",
+        id: `${role}-fallback`,
         description: `Цель: ${goal}`,
         prompt: task,
-        subagent_type: orchestratorProfile.name,
+        subagent_type: fallbackProfile.name,
       },
     ],
     max_parallel: slotCap,
@@ -452,7 +452,7 @@ async function runSwarmOrchestratorFallback(
   await commitSwarmRunGraph(ctx, graph, "Не удалось сохранить fallback-граф роя в журнале.");
   lifecycle.phase = "running";
   const fallbackSummary = (done: boolean) =>
-    `Планировщик недоступен; ${done ? "задачу выполнил" : "задача передана"} orchestrator. Цель: ${goal}`;
+    `Планировщик недоступен; ${done ? "задачу выполнил" : "задача передана"} ${role}. Цель: ${goal}`;
   await publishSwarmRunUpdate(ctx, {
     swarmRunId: lifecycle.swarmRunId,
     status: "running",
@@ -551,16 +551,17 @@ async function runSwarmOrchestratorFallback(
   return { status: "completed" };
 }
 
-export async function runRequiredSwarmOrchestratorFallback(
+export async function runRequiredSwarmFallback(
   ctx: SwarmRunContext,
+  role: SwarmFallbackRole,
   reason: string,
   diagnosticReason: string,
 ): Promise<boolean> {
   const { runtime, lifecycle } = ctx;
-  const fallback = await runSwarmOrchestratorFallback(ctx);
+  const fallback = await runSwarmNamedFallback(ctx, role);
   if (fallback.status === "completed") {
-    runtime.logger?.warn("Swarm planner handed the task to the named orchestrator", {
-      event: "swarm.planning.orchestrator_fallback",
+    runtime.logger?.warn(`Swarm planner handed the task to the named ${role}`, {
+      event: `swarm.planning.${role}_fallback`,
       module: "core.runtime",
       swarmRunId: lifecycle.swarmRunId,
       reason: diagnosticReason,
@@ -568,16 +569,18 @@ export async function runRequiredSwarmOrchestratorFallback(
     return true;
   }
 
-  const summary = `${reason}. Orchestrator fallback ${fallback.status === "unavailable" ? "недоступен" : "завершился ошибкой"}: ${truncateUtf8(fallback.reason, 140)}. Root не будет выполнять работу самостоятельно.`;
+  const label = role === "start" ? "Start fallback" : "Orchestrator fallback";
+  const summary = `${reason}. ${label} ${fallback.status === "unavailable" ? "недоступен" : "завершился ошибкой"}: ${truncateUtf8(fallback.reason, 140)}. Root не будет выполнять работу самостоятельно.`;
   await publishSwarmPlanningFallback(ctx, summary);
   lifecycle.fallbackFailurePublished = true;
   runtime.logger?.warn(
-    "Swarm planning and orchestrator fallback failed; root execution is blocked",
+    "Swarm planning and named fallback failed; root execution is blocked",
     {
       event: "swarm.planning.fallback_failed",
       module: "core.runtime",
       swarmRunId: lifecycle.swarmRunId,
       reason: diagnosticReason,
+      fallbackRole: role,
       fallbackStatus: fallback.status,
     },
   );

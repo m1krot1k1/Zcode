@@ -24,6 +24,14 @@ export interface SwarmRunPolicy {
   rootRunId: string;
   rootTurnId: TurnId;
   showPlanningStatus: boolean;
+  /** Явный вход `/start`: planner получает задачу как start-gateway и leaf уходит в start. */
+  entryRole?: "start";
+}
+
+export type SwarmFallbackRole = "orchestrator" | "start";
+
+export function resolveSwarmFallbackRole(policy: SwarmRunPolicy): SwarmFallbackRole {
+  return policy.entryRole === "start" ? "start" : "orchestrator";
 }
 
 export interface SwarmDurableRun {

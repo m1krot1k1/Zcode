@@ -6,12 +6,17 @@
  * 修复依据：runtime planner остаётся только у явного `swarm` на root turn; `auto`
  * продолжает обычный model turn и маршрутизируется через Root → Start → Orchestrator.
  * Потомок с унаследованным `internalSwarmRootRunId` никогда не открывает новый planner.
+ *
+ * `/start` больше не считается конкурирующей explicit-route: Core превращает его в
+ * тот же явный swarm и передаёт planner исходную задачу с ролью-шлюзом `start`.
+ * Иначе развёрнутый prompt «root вызывает Task(start)» и planner, забирающий у root
+ * инструменты, взаимно отменяли друг друга.
  */
 interface RootSwarmPlannerGateInput {
   ownsRootRunBudget: boolean;
   orchestrationMode?: "auto" | "swarm";
   internalSwarmRootRunId?: string;
-  /** 本回合的原文就是一条显式路由命令（`/start`、`/review`、`/evolve`、`/evaluate`）。 */
+  /** 本回合的原文 — explicit-route с собственной ролью (`/review`, `/evolve`, `/evaluate`). */
   explicitRoutingCommand?: boolean;
 }
 
@@ -20,11 +25,8 @@ export function shouldRunRootSwarmPlanner(input: RootSwarmPlannerGateInput): boo
     input.ownsRootRunBudget &&
     input.orchestrationMode === "swarm" &&
     !input.internalSwarmRootRunId &&
-    // 原因：`/start` 展开成「根只调用 Task(start)、不得用根工具」的提示词，而 Swarm 开关
-    // 同时让根 planner 造 DAG 并把根的全部工具塞进 disallowlist——两条编排互相拆台，
-    // `/start` 的 Task 调用被本回合自己的禁令挡下，Swarm 也永远拿不到根的编排决定权。
-    // 修复依据：显式路由命令拥有本回合的编排；root planner 在它面前与 `auto` 同门（不开），
-    // 后代仍由 internalSwarmRootRunId 拦住，不会借这条门重复规划。
+    // `/start` разворачивается в тот же swarm-entry (см. getSwarmStartEntry), поэтому
+    // здесь остаются только команды с собственной ролью, которым planner не нужен.
     !input.explicitRoutingCommand
   );
 }
@@ -32,11 +34,39 @@ export function shouldRunRootSwarmPlanner(input: RootSwarmPlannerGateInput): boo
 /**
  * 显式路由命令：用户点名把活交给某个角色。只看命令原文（`displayInput`），不看展开后的
  * 提示词——展开文本里同样会出现 `/start` 字样，用它判定会把普通消息误当命令。
- * `/init` 是一次普通写入任务；`/workflow` 的工具面由动态工作流闸门自己管，两者都不在此列。
+ * `/start` сюда не входит: его планирует явный Swarm planner; `/init` — обычная задача,
+ * `/workflow` 的工具面由动态工作流闸门自己管.
  */
-const EXPLICIT_ROUTING_COMMAND_PATTERN = /^\/(?:start|review|evolve|evaluate)(?:\s|$)/iu;
+const EXPLICIT_ROUTING_COMMAND_PATTERN = /^\/(?:review|evolve|evaluate)(?:\s|$)/iu;
 
 export function isExplicitRoutingCommandInput(input: string | undefined): boolean {
   if (typeof input !== "string") return false;
   return EXPLICIT_ROUTING_COMMAND_PATTERN.test(input.trim());
+}
+
+/**
+ * `/start` — второй вход в тот же явный Swarm. Разбор живёт здесь, рядом с gate:
+ * развёрнутый CLI-промпт «root вызывает Task(start)» planner не получает, иначе
+ * planner и explicit-route снова отменяли бы друг друга.
+ */
+export interface SwarmStartEntry {
+  role: "start";
+  /** Исходная задача без служебного префикса `/start`. */
+  task: string;
+}
+
+export const DEFAULT_SWARM_START_TASK = "Handle the user's actionable workspace request.";
+
+const START_COMMAND_PATTERN = /^\/start(?:\s+([\s\S]*))?$/iu;
+
+/** Возвращает задачу для `/start` или undefined для обычного ввода/`/starting`. */
+export function getSwarmStartEntry(displayInput: string | undefined): SwarmStartEntry | undefined {
+  if (typeof displayInput !== "string") return undefined;
+  const match = START_COMMAND_PATTERN.exec(displayInput.trim());
+  if (!match) return undefined;
+  const task = (match[1] ?? "").trim();
+  return {
+    role: "start",
+    task: task || DEFAULT_SWARM_START_TASK,
+  };
 }

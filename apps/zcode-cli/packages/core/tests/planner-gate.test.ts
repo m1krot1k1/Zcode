@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_SWARM_START_TASK,
+  getSwarmStartEntry,
   isExplicitRoutingCommandInput,
   shouldRunRootSwarmPlanner,
 } from "../src/runtime/helpers/swarm-planner-gate.js";
+import { buildSwarmPlannerPrompt } from "../src/runtime/methods/turn-swarm-plan.js";
+import { resolveSwarmFallbackRole } from "../src/runtime/methods/turn-swarm-types.js";
 
 describe("root swarm planner gate", () => {
   it("does not run the planner for auto mode", () => {
@@ -46,16 +50,16 @@ describe("root swarm planner gate", () => {
     ).toBe(false);
   });
 
-  // 回归：`/start` 展开后根只允许调用 Task(start)，而 Swarm 分支会把根的全部工具（含 Task）
-  // 塞进 disallowlist。两条编排同开时 `/start` 永远执行不了自己唯一的动作。
-  it("does not run the planner when the turn is an explicit routing command", () => {
+  // 回归：`/start` больше не конкурирующая explicit-route. Core превращает его в
+  // swarm-entry, поэтому planner должен открываться, а задача — приходить без префикса.
+  it("runs the planner for an explicit swarm turn started by /start", () => {
     expect(
       shouldRunRootSwarmPlanner({
         ownsRootRunBudget: true,
         orchestrationMode: "swarm",
-        explicitRoutingCommand: true,
+        explicitRoutingCommand: isExplicitRoutingCommandInput("/start fix the build"),
       }),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("still runs the planner for an explicit swarm turn with free-form input", () => {
@@ -70,10 +74,16 @@ describe("root swarm planner gate", () => {
 });
 
 describe("explicit routing command detection", () => {
-  it.each(["start", "review", "evolve", "evaluate"])("recognises /%s", (name) => {
+  it.each(["review", "evolve", "evaluate"])("recognises /%s", (name) => {
     expect(isExplicitRoutingCommandInput(`/${name} do the thing`)).toBe(true);
     expect(isExplicitRoutingCommandInput(`/${name}`)).toBe(true);
     expect(isExplicitRoutingCommandInput(`  /${name.toUpperCase()} do the thing  `)).toBe(true);
+  });
+
+  // `/start` — swarm-entry, а не отдельная роль: planner получает исходную задачу.
+  it("does not treat /start as a competing explicit route", () => {
+    expect(isExplicitRoutingCommandInput("/start do the thing")).toBe(false);
+    expect(isExplicitRoutingCommandInput("/start")).toBe(false);
   });
 
   // `/init` 是一次普通写入任务，`/workflow` 的工具面由动态工作流闸门管；两者都不该关掉 swarm。
@@ -87,5 +97,61 @@ describe("explicit routing command detection", () => {
     expect(isExplicitRoutingCommandInput("/starting point")).toBe(false);
     expect(isExplicitRoutingCommandInput("")).toBe(false);
     expect(isExplicitRoutingCommandInput(undefined)).toBe(false);
+  });
+});
+
+describe("swarm /start entry", () => {
+  it("extracts the original task and drops the command prefix", () => {
+    expect(getSwarmStartEntry("/start fix the failing test")).toEqual({
+      role: "start",
+      task: "fix the failing test",
+    });
+    expect(getSwarmStartEntry("  /START   build the report  ")).toEqual({
+      role: "start",
+      task: "build the report",
+    });
+  });
+
+  it("uses the gateway default for an empty /start", () => {
+    expect(getSwarmStartEntry("/start")).toEqual({
+      role: "start",
+      task: DEFAULT_SWARM_START_TASK,
+    });
+    expect(getSwarmStartEntry("/start   ")).toEqual({
+      role: "start",
+      task: DEFAULT_SWARM_START_TASK,
+    });
+  });
+
+  it("does not capture lookalike text", () => {
+    expect(getSwarmStartEntry("/starting point")).toBeUndefined();
+    expect(getSwarmStartEntry("please /start this")).toBeUndefined();
+    expect(getSwarmStartEntry("run the start profile")).toBeUndefined();
+    expect(getSwarmStartEntry(undefined)).toBeUndefined();
+  });
+});
+
+describe("swarm planner best-practice contract", () => {
+  it("adds start-gateway rules only for the /start entry", () => {
+    const startPrompt = buildSwarmPlannerPrompt(
+      "fix the build",
+      [],
+      [],
+      { freeWorkerSlots: 3 },
+      { role: "start" },
+    );
+    expect(startPrompt).toContain("Entry mode: the user invoked /start");
+    expect(startPrompt).toContain("Never create a node whose subagent_type is start");
+    expect(startPrompt).toContain("one task ledger");
+    expect(startPrompt).toContain("independent verifier node");
+
+    const buttonPrompt = buildSwarmPlannerPrompt("fix the build", [], [], { freeWorkerSlots: 3 });
+    expect(buttonPrompt).not.toContain("Entry mode: the user invoked /start");
+  });
+
+  it("routes leaf fallback to start for /start and to orchestrator otherwise", () => {
+    const base = { rootRunId: "run", rootTurnId: "turn" as never, showPlanningStatus: true };
+    expect(resolveSwarmFallbackRole({ ...base, entryRole: "start" })).toBe("start");
+    expect(resolveSwarmFallbackRole(base)).toBe("orchestrator");
   });
 });

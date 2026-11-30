@@ -3725,6 +3725,76 @@ describe("AgentRuntime tool loop", () => {
     expect(swarmEvents[2]?.childSessionIds).toEqual([]);
   }, 30_000);
 
+  it("routes /start through the same explicit swarm planner and start fallback", async () => {
+    const sessionId = createSessionId("runtime-swarm-start-entry");
+    const eventStore = createTestSessionEventStore();
+    const launch = vi.fn();
+    const runTaskDag = vi.fn(async () =>
+      createCompletedSwarmTaskDagOutput("start routed the task to a worker"),
+    );
+    const requestedPrompts: string[] = [];
+    const runtime = createTestAgentRuntime(
+      sessionId,
+      {
+        maxOutputTokens: 80,
+        mode: "build",
+        modelSelection: createTestModelSelection("test/swarm-start-entry"),
+      },
+      {
+        eventStore,
+        subagentPort: { launch, runTaskDag } as never,
+        modelFactory: createTestModelFactory({
+          async generateText(request: { messages: readonly { content?: unknown }[] }) {
+            const requestText = providerMessagesToText(request.messages);
+            requestedPrompts.push(requestText);
+            if (requestText.includes("Decide whether this task needs independent parallel work")) {
+              return {
+                finishReason: "stop",
+                providerMetadata: undefined,
+                text: JSON.stringify({
+                  decision: "leaf",
+                  reason: "One bounded deliverable; the start gateway selects the worker.",
+                }),
+                usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+              };
+            }
+            return {
+              finishReason: "stop",
+              providerMetadata: undefined,
+              text: "Краткий итог задачи через /start.",
+              usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+            };
+          },
+        } as never),
+      },
+    );
+
+    // `/start` без Composer toggle: Core сам включает явный swarm и передаёт planner
+    // исходную задачу, а leaf уходит в start-шлюз, не в оркестратор.
+    const result = await runtime.executeTurn("/start Проверь и исправь сборку", undefined, {});
+
+    expect(result.response).toBe("Краткий итог задачи через /start.");
+    expect(requestedPrompts).toHaveLength(2);
+    expect(requestedPrompts[0]).toContain("Entry mode: the user invoked /start");
+    expect(requestedPrompts[0]).toContain("Проверь и исправь сборку");
+    expect(requestedPrompts[1]).toContain("start routed the task to a worker");
+    expect(requestedPrompts[1]).toContain("root is synthesis-only after child execution");
+    expect(runTaskDag).toHaveBeenCalledTimes(1);
+    const dagRequest = (runTaskDag.mock.calls[0] as unknown as [unknown])[0] as {
+      nodes?: Array<{ id?: string; subagent_type?: string }>;
+    };
+    expect(dagRequest.nodes?.[0]?.id).toBe("start-fallback");
+    expect(dagRequest.nodes?.[0]?.subagent_type).toBe("start");
+    expect(launch).not.toHaveBeenCalled();
+
+    const events = await eventStore.getEvents(sessionId);
+    const swarmEvents = events
+      .filter((event) => event.type === SessionEventType.SwarmRunUpdated)
+      .map((event) => event.payload as { status?: string; summary?: string });
+    expect(swarmEvents.map((event) => event.status)).toEqual(["planning", "running", "completed"]);
+    expect(swarmEvents[1]?.summary).toContain("start");
+  }, 30_000);
+
   it("journals an accepted root swarm before projection and dispatch, then rejects duplicate input without redispatch", async () => {
     const sessionId = createSessionId("runtime-swarm-durable-admission");
     const eventStore = createTestSessionEventStore();

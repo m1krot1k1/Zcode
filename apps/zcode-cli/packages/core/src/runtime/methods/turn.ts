@@ -33,7 +33,11 @@ import {
   captureHighspeedFallbackSelection,
   applySubmissionExecutionState,
 } from "./turn-model.js";
-import { shouldRunRootSwarmPlanner, isExplicitRoutingCommandInput } from "../helpers/swarm-planner-gate.js";
+import {
+  shouldRunRootSwarmPlanner,
+  isExplicitRoutingCommandInput,
+  getSwarmStartEntry,
+} from "../helpers/swarm-planner-gate.js";
 import { executeSwarmRun } from "./turn-swarm-execute.js";
 import {
   createTurnAbortScope,
@@ -418,20 +422,34 @@ export async function executeTurnCommand(
           // auto 不再开启 planner，复杂任务走 Root → Start → Orchestrator。
           // 原因：子代理可能继承 root 的 orchestration intent；修复依据：只有创建 root-run budget
           // 且显式 swarm 的 turn 拥有 planner，后代仅能显式调用 Task/Agent 继续委派。
+          //
+          // `/start` — второй вход в тот же явный Swarm: он принудительно включает swarm
+          // и передаёт planner исходную задачу с ролью-шлюзом start. Развёрнутый
+          // prompt «root вызывает Task(start)» planner не получает, поэтому две
+          // orchestration-ветки больше не отменяют друг друга.
+          const swarmStart = getSwarmStartEntry(displayInput);
+          const swarmMode = swarmStart ? "swarm" : options?.intent?.orchestrationMode;
           if (
             shouldRunRootSwarmPlanner({
               ownsRootRunBudget,
-              orchestrationMode: options?.intent?.orchestrationMode,
+              orchestrationMode: swarmMode,
               internalSwarmRootRunId: options?.internalSwarmRootRunId,
-              // `/start` 这类命令自己拥有本回合的编排；两条编排同时开会互相拆台。
+              // `/review`, `/evolve`, `/evaluate` владеют своим маршрутом; `/start`
+              // сюда не попадает и обрабатывается как swarm-entry выше.
               explicitRoutingCommand: isExplicitRoutingCommandInput(displayInput),
             })
           ) {
-            const swarmHandled = await executeSwarmRun.call(this, loopState, input, {
-              rootRunId,
-              rootTurnId: options?.internalSwarmRootTurnId ?? turnId,
-              showPlanningStatus: options?.intent?.orchestrationMode === "swarm",
-            });
+            const swarmHandled = await executeSwarmRun.call(
+              this,
+              loopState,
+              swarmStart?.task ?? input,
+              {
+                rootRunId,
+                rootTurnId: options?.internalSwarmRootTurnId ?? turnId,
+                showPlanningStatus: swarmMode === "swarm",
+                ...(swarmStart ? { entryRole: swarmStart.role } : {}),
+              },
+            );
             if (swarmHandled) {
               // После фактической child-работы root только собирает отчёт. Его собственные
               // инструменты здесь маскировали бы сбой делегирования незаметной inline-работой.

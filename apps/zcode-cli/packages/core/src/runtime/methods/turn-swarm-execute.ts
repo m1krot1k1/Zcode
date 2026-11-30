@@ -34,7 +34,7 @@ import {
   getDirectSwarmChildren,
   isSwarmJournalApiAvailable,
   publishSwarmRunUpdate,
-  runRequiredSwarmOrchestratorFallback,
+  runRequiredSwarmFallback,
   type SwarmRunContext,
   type SwarmRunLifecycleState,
 } from "./turn-swarm-lifecycle.js";
@@ -48,6 +48,7 @@ import {
   SWARM_PLAN_MAX_OUTPUT_TOKENS,
   SWARM_PLAN_RETRY_BACKOFF_MS,
   SwarmPlanValidationError,
+  resolveSwarmFallbackRole,
   truncateUtf8,
   type SwarmRunPolicy,
 } from "./turn-swarm-types.js";
@@ -246,6 +247,7 @@ export async function executeSwarmRun(
           : {
               freeWorkerSlots: Math.max(0, plannerActiveCap - plannerActiveWorkItems),
             },
+        policy.entryRole === "start" ? { role: "start" } : undefined,
       );
       const maxOutputTokens = Math.min(
         SWARM_PLAN_MAX_OUTPUT_TOKENS,
@@ -312,10 +314,21 @@ export async function executeSwarmRun(
       }
     }
     if (plan.decision === "leaf") {
-      return await runRequiredSwarmOrchestratorFallback(
+      return await runRequiredSwarmFallback(
         ctx,
+        resolveSwarmFallbackRole(policy),
         `Планировщик выбрал leaf: ${truncateUtf8(plan.reason, 180)}`,
         "planner_leaf",
+      );
+    }
+    if (
+      policy.entryRole === "start" &&
+      plan.graph.nodes.some((node) => node.subagent_type === "start")
+    ) {
+      // `/start` уже является шлюзом: узел start создал бы второй, вложенный шлюз.
+      // Отклоняем план до spawn; catch ниже превратит его в start-fallback.
+      throw new SwarmPlanValidationError(
+        "Для входа /start план не должен содержать узел subagent_type=start.",
       );
     }
     if (!lifecycle.planningStatusPublished) {
@@ -481,16 +494,18 @@ export async function executeSwarmRun(
       // Invalid plan — это ответ planner, который не прошёл схему/политику. Он не
       // transient; явный Swarm всё равно передаёт исходную задачу именованному orchestrator.
       if (error instanceof SwarmPlanValidationError) {
-        return await runRequiredSwarmOrchestratorFallback(
+        return await runRequiredSwarmFallback(
           ctx,
+          resolveSwarmFallbackRole(policy),
           `План роя отклонён: ${truncateUtf8(message, 180)}`,
           "planner_invalid_plan",
         );
       }
       // Постоянный planner failure (auth/network после retry): делегируем исходную
       // задачу orchestrator, чтобы рой не деградировал в root inline.
-      return await runRequiredSwarmOrchestratorFallback(
+      return await runRequiredSwarmFallback(
         ctx,
+        resolveSwarmFallbackRole(policy),
         `Планировщик недоступен: ${truncateUtf8(message, 140)}`,
         "planner_request_failed",
       );
