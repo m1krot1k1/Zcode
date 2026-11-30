@@ -143,6 +143,7 @@ export function createRemotePromptAttachmentTransferService(
             },
           },
         );
+        record.bytes = Math.max(record.bytes, materialized.uploadedBytes);
         const ref = materialized.attachments?.[0]?.localPath?.trim();
         if (!ref) throw new Error("Remote attachment staging returned no path");
         record.ref = ref;

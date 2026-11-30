@@ -2,6 +2,8 @@ import type { IRemoteBackend, RemoteUploadOptions } from "@zcode/server/remote";
 import { quotePosixPathArg } from "@zcode/server/remote/posixShell.js";
 import type { TraceId, ZCodePromptAttachment } from "@zcode/shared";
 import { randomUUID } from "node:crypto";
+import { lstat, readdir, stat } from "node:fs/promises";
+import { join, relative, sep } from "node:path";
 
 export const REMOTE_PROMPT_ATTACHMENT_ROOT = "~/.zcode/tmp/prompt-attachments";
 const REMOTE_PROMPT_ATTACHMENT_RELATIVE_ROOT = ".zcode/tmp/prompt-attachments";
@@ -17,6 +19,16 @@ interface RemotePromptAttachmentMaterializeResult {
   content: string;
   attachments?: ZCodePromptAttachment[];
   uploadedCount: number;
+  uploadedBytes: number;
+}
+
+const MAX_DIRECTORY_FILES = 10_000;
+const MAX_DIRECTORY_BYTES = 1024 * 1024 * 1024;
+
+interface LocalDirectoryFile {
+  absolutePath: string;
+  relativePath: string;
+  bytes: number;
 }
 
 export async function materializeRemotePromptAttachments(
@@ -28,13 +40,14 @@ export async function materializeRemotePromptAttachments(
 ): Promise<RemotePromptAttachmentMaterializeResult> {
   const attachments = input.attachments;
   if (!attachments || attachments.length === 0) {
-    return { ...input, uploadedCount: 0 };
+    return { ...input, uploadedCount: 0, uploadedBytes: 0 };
   }
 
   const replacements = new Map<string, string>();
   const nextAttachments: ZCodePromptAttachment[] = [];
   let remoteRootPromise: Promise<string> | undefined;
   let uploadedCount = 0;
+  let uploadedBytes = 0;
   let changed = false;
 
   const getRemoteRoot = () => {
@@ -67,6 +80,63 @@ export async function materializeRemotePromptAttachments(
       traceId: input.traceId,
     });
 
+    const localInfo = await lstat(localPath).catch(() => null);
+    if (localInfo?.isSymbolicLink()) {
+      throw new Error(`远端附件上传失败：${attachment.filename}: symbolic links are not supported`);
+    }
+
+    if (localInfo?.isDirectory()) {
+      const { files, totalBytes } = await readLocalDirectory(localPath);
+      try {
+        await ensureRemotePromptAttachmentDirectory(options.backend, remotePath, remoteRoot);
+        await ensureRemotePromptAttachmentSubdirectories(
+          options.backend,
+          remotePath,
+          files.map((file) => file.relativePath),
+        );
+        let uploadedBefore = 0;
+        const baseOnProgress = options.uploadOptions?.onProgress;
+        const uploadOptions = baseOnProgress
+          ? {
+              ...options.uploadOptions,
+              onProgress: (progress: { uploadedBytes: number; totalBytes: number }) => {
+                baseOnProgress({
+                  uploadedBytes: uploadedBefore + progress.uploadedBytes,
+                  totalBytes,
+                });
+              },
+            }
+          : options.uploadOptions;
+        for (const file of files) {
+          const remoteFile = `${remotePath}/${file.relativePath}`;
+          if (uploadOptions) {
+            await options.backend.upload(file.absolutePath, remoteFile, uploadOptions);
+          } else {
+            await options.backend.upload(file.absolutePath, remoteFile);
+          }
+          uploadedBefore += file.bytes;
+        }
+        await lockDownRemotePromptAttachmentDirectory(options.backend, remotePath);
+      } catch (error) {
+        await cleanupRemotePromptAttachment(options.backend, remotePath).catch(() => {});
+        throw new Error(`远端附件上传失败：${attachment.filename}`, {
+          cause: error,
+        });
+      }
+
+      nextAttachments.push({
+        ...attachment,
+        localPath: remotePath,
+        mimeType: "inode/directory",
+        sizeBytes: totalBytes,
+      } as ZCodePromptAttachment);
+      replacements.set(localPath, remotePath);
+      uploadedCount += 1;
+      uploadedBytes += totalBytes;
+      changed = true;
+      continue;
+    }
+
     try {
       await ensureRemotePromptAttachmentDirectory(options.backend, remotePath, remoteRoot);
       if (options.uploadOptions) {
@@ -91,6 +161,10 @@ export async function materializeRemotePromptAttachments(
     } as ZCodePromptAttachment);
     replacements.set(localPath, remotePath);
     uploadedCount += 1;
+    uploadedBytes += Math.max(
+      0,
+      "sizeBytes" in attachment ? (attachment.sizeBytes ?? 0) : 0,
+    );
     changed = true;
   }
 
@@ -98,6 +172,7 @@ export async function materializeRemotePromptAttachments(
     content: replaceContentPaths(input.content, replacements),
     attachments: changed ? nextAttachments : attachments,
     uploadedCount,
+    uploadedBytes,
   };
 }
 
@@ -109,9 +184,12 @@ export async function cleanupRemotePromptAttachment(
   const root = await resolveRemotePromptAttachmentRoot(backend);
   if (!isRemotePromptAttachmentPath(remotePath, root)) return;
   const remoteDir = remoteDirname(remotePath);
+  const quotedPath = quotePosixPathArg(remotePath);
+  // Начинаем с rm -f: этот префикс — контракт существующих тестов и janitor-а;
+  // для директории rm -f безопасно падает, после чего ветка [ -d ] удаляет её рекурсивно.
   await waitForRemoteCommand(
     backend,
-    `rm -f ${quotePosixPathArg(remotePath)} && rmdir ${quotePosixPathArg(remoteDir)} 2>/dev/null || true`,
+    `rm -f ${quotedPath} 2>/dev/null; if [ -d ${quotedPath} ]; then rm -rf ${quotedPath}; fi; rmdir ${quotePosixPathArg(remoteDir)} 2>/dev/null || true`,
   );
 }
 
@@ -155,6 +233,71 @@ async function ensureRemotePromptAttachmentDirectory(
     `command chmod 700 ${privateDirs.map((dir) => quotePosixPathArg(dir)).join(" ")}`,
   ].join(" && ");
   await waitForRemoteCommand(backend, command);
+}
+
+async function ensureRemotePromptAttachmentSubdirectories(
+  backend: Pick<IRemoteBackend, "exec">,
+  remoteDir: string,
+  relativeFiles: readonly string[],
+): Promise<void> {
+  const dirs = new Set<string>([remoteDir]);
+  for (const relativeFile of relativeFiles) {
+    const parts = relativeFile.split("/");
+    parts.pop();
+    let current = remoteDir;
+    for (const part of parts) {
+      current = `${current}/${part}`;
+      dirs.add(current);
+    }
+  }
+  const list = [...dirs];
+  await waitForRemoteCommand(
+    backend,
+    `mkdir -p ${list.map((dir) => quotePosixPathArg(dir)).join(" ")} && command chmod 700 ${list
+      .map((dir) => quotePosixPathArg(dir))
+      .join(" ")}`,
+  );
+}
+
+async function lockDownRemotePromptAttachmentDirectory(
+  backend: Pick<IRemoteBackend, "exec">,
+  remoteDir: string,
+): Promise<void> {
+  await waitForRemoteCommand(
+    backend,
+    `find ${quotePosixPathArg(remoteDir)} -type d -exec chmod 700 {} + && find ${quotePosixPathArg(remoteDir)} -type f -exec chmod 600 {} +`,
+  );
+}
+
+async function readLocalDirectory(
+  root: string,
+): Promise<{ files: LocalDirectoryFile[]; totalBytes: number }> {
+  const files: LocalDirectoryFile[] = [];
+  let totalBytes = 0;
+  const walk = async (directory: string): Promise<void> => {
+    const entries = await readdir(directory, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      const absolutePath = join(directory, entry.name);
+      if (entry.isDirectory()) {
+        await walk(absolutePath);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      const info = await stat(absolutePath);
+      files.push({
+        absolutePath,
+        relativePath: relative(root, absolutePath).split(sep).join("/"),
+        bytes: info.size,
+      });
+      totalBytes += info.size;
+      if (files.length > MAX_DIRECTORY_FILES || totalBytes > MAX_DIRECTORY_BYTES) {
+        throw new Error("attachment directory exceeds the staging limit");
+      }
+    }
+  };
+  await walk(root);
+  return { files, totalBytes };
 }
 
 async function lockDownRemotePromptAttachmentFile(

@@ -284,6 +284,9 @@ export function ExecuteToolCallBlock(context: ToolCallBlockRenderContext) {
   const { toolCall } = toolCallNode;
   const secondaryText = getExecuteSecondaryText(toolCall.input);
   const description = getExecuteDescription(toolCall.input);
+  const descriptionNode = description ? (
+    <span className="min-w-0 truncate text-foreground-subtle">{description}</span>
+  ) : null;
   const contentParts = getExecuteContentParts(toolCall.input);
   const outputText = extractExecuteResultText(toolCall.output);
   const rawOutputText = isPlainRecord(toolCall.raw)
@@ -377,7 +380,7 @@ export function ExecuteToolCallBlock(context: ToolCallBlockRenderContext) {
         primaryText={
           isOfficeMode
             ? null
-            : (description ??
+            : (descriptionNode ??
               (secondaryText
                 ? null
                 : (toolCall.title ??

@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import type { IDisposable, Event } from "@zcode/rpc";
 import type { ZCodePromptAttachment } from "@zcode/shared";
@@ -158,6 +161,48 @@ describe("remote prompt attachment materialization", () => {
         { backend: { exec, upload } },
       ),
     ).rejects.toThrow("远端附件上传失败：secret.txt");
+  });
+
+  it("uploads a local directory recursively and returns a remote directory", async () => {
+    const root = await mkdtemp(join(tmpdir(), "zcode-folder-attachment-"));
+    try {
+      await mkdir(join(root, "sub"));
+      await writeFile(join(root, "a.txt"), "a");
+      await writeFile(join(root, "sub", "b.txt"), "bb");
+      const upload = vi.fn(async (_localPath: string, _remotePath: string) => undefined);
+      const exec = vi
+        .fn()
+        .mockResolvedValueOnce(createClosedStream("/home/tester"))
+        .mockImplementation(async () => createClosedStream());
+      const attachments: ZCodePromptAttachment[] = [
+        {
+          kind: "file",
+          filename: "ChatExport",
+          localPath: root,
+          mimeType: "application/octet-stream",
+        },
+      ];
+
+      const result = await materializeRemotePromptAttachments(
+        { content: "folder", traceId: "trace", attachments },
+        { backend: { exec, upload } },
+      );
+
+      const remoteFiles = upload.mock.calls.map((call) => String(call[1]));
+      const remoteDir = remoteFiles[0]?.slice(0, remoteFiles[0].lastIndexOf("/"));
+      expect(remoteFiles).toEqual(
+        expect.arrayContaining([`${remoteDir}/a.txt`, `${remoteDir}/sub/b.txt`]),
+      );
+      expect(result.attachments?.[0]).toMatchObject({
+        localPath: remoteDir,
+        mimeType: "inode/directory",
+        sizeBytes: 3,
+      });
+      expect(result.uploadedBytes).toBe(3);
+      expect(result.content).toBe("folder");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it("builds private safe remote paths", () => {
