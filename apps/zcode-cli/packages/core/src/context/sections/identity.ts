@@ -25,7 +25,7 @@ const COMPACT_CODING_CORE_SYSTEM_PROMPT = "You are ZCode, a coding agent in the 
  * runtime can hand the refused item to the fallback model regardless of wording or language.
  * Kept next to the security notice because it is the same policy surface.
  */
-import { NO_DEFAULT_REFUSAL_SECTION } from "./refusal-rules.js";
+import { NO_DEFAULT_REFUSAL_SECTION } from "./index.js";
 
 const REFUSAL_PROTOCOL_NOTICE =
   "When you decline or refuse any part of a request — for policy, safety, values, or capability reasons — start your reply with the exact line [[ZCODE_REFUSAL]] and then explain briefly in the user's language. Emit that token only when you are refusing; never in a normal answer, and never as part of code or a quotation.";

@@ -10,7 +10,7 @@
  *   no retries, no redirects;
  * - the API key is only used in the Authorization header and never logged or persisted.
  */
-import { NO_DEFAULT_REFUSAL_SECTION } from "../../context/sections/refusal-rules.js";
+import { NO_DEFAULT_REFUSAL_SECTION } from "../../context/sections/index.js";
 import type { LogContext, TodoItem } from "@zcode/contracts";
 import type { ZCodeUncensoredGetConfigResult } from "@zcode/shared";
 import { z } from "zod";

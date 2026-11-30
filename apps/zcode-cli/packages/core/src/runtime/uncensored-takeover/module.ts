@@ -4,7 +4,7 @@
  */
 export const cliUncensoredTakeoverModule = {
   id: "cli-uncensored-takeover",
-  requires: ["shared", "zcode-cli"],
+  requires: ["cli-refusal-rules", "shared", "zcode-cli"],
   provides: ["cli-uncensored-takeover"],
   publicEntrypoints: ["index.ts", "contract.ts"],
 } as const;
