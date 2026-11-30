@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { hostname, userInfo } from "node:os";
 import * as nodePath from "node:path";
@@ -158,6 +158,17 @@ interface HttpServerOptions {
    * X-Forwarded-Proto 给 lite-token cookie 加 Secure。默认 false，避免伪造头。
    */
   trustProxy?: boolean;
+  /**
+   * WebSocket upgrade 的额外 Origin 白名单（完整序列化 origin，含 scheme 与端口，
+   * 例如 `https://zcode.example.com`）。默认策略之外才需要显式列出。
+   * 未提供时回退到 `ZCODE_SERVER_ALLOWED_ORIGINS`（逗号分隔）。
+   */
+  allowedOrigins?: string[];
+  /**
+   * 是否允许没有 Origin 头的原生客户端与 file:// 页面。默认 true：
+   * Node/Electron 的 WebSocket 客户端不发送 Origin，禁用会直接切断 desktop 连接。
+   */
+  allowNativeOrigin?: boolean;
 }
 
 function readTrimmedEnv(name: string): string | undefined {
@@ -318,16 +329,32 @@ function parseCookieHeader(header: string | undefined): Map<string, string> {
   return cookies;
 }
 
+/**
+ * 常数时间比较 token，避免按响应时间逐字节猜测。
+ * `timingSafeEqual` 对不等长输入会抛错，因此先比较长度；长度本身不是秘密。
+ */
+export function secureTokenEquals(expected: string, received: string | undefined | null): boolean {
+  if (typeof received !== "string") {
+    return false;
+  }
+  const expectedBytes = Buffer.from(expected, "utf8");
+  const receivedBytes = Buffer.from(received, "utf8");
+  if (expectedBytes.length !== receivedBytes.length) {
+    return false;
+  }
+  return timingSafeEqual(expectedBytes, receivedBytes);
+}
+
 function hasValidLiteToken(c: Context, token: string, trustProxy: boolean): boolean {
   const authorization = c.req.header("authorization");
   if (
     authorization?.startsWith("Bearer ") &&
-    authorization.slice("Bearer ".length).trim() === token
+    secureTokenEquals(token, authorization.slice("Bearer ".length).trim())
   ) {
     return true;
   }
   const url = new URL(c.req.url);
-  if (url.searchParams.get("token") === token) {
+  if (secureTokenEquals(token, url.searchParams.get("token"))) {
     c.header(
       "Set-Cookie",
       buildLiteTokenSetCookie(token, {
@@ -340,7 +367,10 @@ function hasValidLiteToken(c: Context, token: string, trustProxy: boolean): bool
     );
     return true;
   }
-  return parseCookieHeader(c.req.header("cookie")).get(zcodeLiteTokenCookieName) === token;
+  return secureTokenEquals(
+    token,
+    parseCookieHeader(c.req.header("cookie")).get(zcodeLiteTokenCookieName),
+  );
 }
 
 function isTokenProtectedPath(pathname: string): boolean {
@@ -442,6 +472,234 @@ function isLoopbackHost(host: string): boolean {
   );
 }
 
+const WEBSOCKET_ALLOWED_ORIGINS_ENV = "ZCODE_SERVER_ALLOWED_ORIGINS";
+
+export interface WebSocketOriginPolicyInput {
+  /** 请求的 Origin 头；缺失表示非浏览器（原生）客户端。 */
+  origin?: string | null;
+  /** Host 头。反向代理可能改写成上游地址。 */
+  host?: string | null;
+  /** X-Forwarded-Host；仅 trustProxy 时参与判定。 */
+  forwardedHost?: string | null;
+  /** X-Forwarded-Proto；仅 trustProxy 时参与判定。 */
+  forwardedProto?: string | null;
+  /** 真实 Node socket 是否 TLS。 */
+  socketEncrypted?: boolean;
+  /** 是否信任前置代理写入的 X-Forwarded-* 头。 */
+  trustProxy?: boolean;
+  /** server 实际监听的 host；回环监听时拒绝非回环 Host（防 DNS rebinding）。 */
+  listenHost?: string;
+  /** 默认策略之外额外允许的完整 origin。 */
+  allowedOrigins?: readonly string[];
+  /** 是否允许缺失 Origin 与 file://；默认 true。 */
+  allowNativeOrigin?: boolean;
+}
+
+interface ParsedWebSocketOrigin {
+  kind: "http" | "file" | "opaque";
+  scheme: "http:" | "https:";
+  hostname: string;
+  port: string;
+  canonical: string;
+}
+
+interface RequestAuthority {
+  hostname: string;
+  port: string;
+}
+
+function parseWebSocketOrigin(raw: string): ParsedWebSocketOrigin | null {
+  const value = raw.trim();
+  if (!value) {
+    return null;
+  }
+  // 浏览器把不透明 origin（sandbox iframe、data: 页面）序列化成字面量 "null"。
+  // 任何站点都能造出它，因此默认策略拒绝，只允许显式白名单。
+  if (value.toLowerCase() === "null") {
+    return { kind: "opaque", scheme: "http:", hostname: "", port: "", canonical: "null" };
+  }
+  if (/^file:\/\//i.test(value)) {
+    // file:// 页面没有 host，无法做同源比较；由 allowNativeOrigin 或显式白名单放行。
+    const rest = value.slice("file://".length);
+    if (rest.includes("/") || rest.includes("?") || rest.includes("#")) {
+      return null;
+    }
+    return { kind: "file", scheme: "http:", hostname: "", port: "", canonical: "file://" };
+  }
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    return null;
+  }
+  if (url.username || url.password) {
+    return null;
+  }
+  // 浏览器发出的 Origin 是序列化 origin，不带 path/search/hash；
+  // 带这些部分的值不是合法 Origin，不能参与同源判定。
+  if ((url.pathname && url.pathname !== "/") || url.search || url.hash) {
+    return null;
+  }
+  const hostname = url.hostname.toLowerCase();
+  if (!hostname) {
+    return null;
+  }
+  const scheme = url.protocol;
+  const port = url.port || (scheme === "https:" ? "443" : "80");
+  return { kind: "http", scheme, hostname, port, canonical: `${scheme}//${hostname}:${port}` };
+}
+
+function parseRequestAuthority(
+  raw: string | null | undefined,
+  scheme: "http:" | "https:",
+): RequestAuthority | null {
+  const value = raw?.trim();
+  if (!value) {
+    return null;
+  }
+  // Host 只能是 authority；出现 path/userinfo/分隔符时按不可解析处理，避免绕过。
+  if (/[/\\?#@,\s]/.test(value)) {
+    return null;
+  }
+  try {
+    const url = new URL(`${scheme}//${value}`);
+    const hostname = url.hostname.toLowerCase();
+    if (!hostname) {
+      return null;
+    }
+    return { hostname, port: url.port || (scheme === "https:" ? "443" : "80") };
+  } catch {
+    return null;
+  }
+}
+
+function lastForwardedHop(raw: string | null | undefined): string | undefined {
+  // 多值代理链取最后一个 hop：最左侧可被客户端伪造，最近的可信代理值才可信。
+  const hop = raw?.split(",").at(-1)?.trim();
+  return hop || undefined;
+}
+
+function resolveRequestScheme(input: WebSocketOriginPolicyInput): "http:" | "https:" {
+  if (input.socketEncrypted === true) {
+    return "https:";
+  }
+  if (input.trustProxy === true) {
+    const proto = lastForwardedHop(input.forwardedProto)?.toLowerCase();
+    if (proto === "https") {
+      return "https:";
+    }
+  }
+  return "http:";
+}
+
+function isLoopbackOriginHostname(hostname: string): boolean {
+  return (
+    hostname === "localhost" ||
+    hostname === "[::1]" ||
+    hostname === "127.0.0.1" ||
+    hostname === "0.0.0.0" ||
+    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname)
+  );
+}
+
+function matchesAllowedOrigin(
+  origin: ParsedWebSocketOrigin,
+  allowedOrigins: readonly string[] | undefined,
+): boolean {
+  if (!allowedOrigins?.length) {
+    return false;
+  }
+  return allowedOrigins.some((entry) => {
+    const allowed = parseWebSocketOrigin(entry);
+    return allowed !== null && allowed.canonical === origin.canonical;
+  });
+}
+
+/**
+ * WebSocket upgrade 的 Origin 策略（`/ws`、`/ws/host` 共用）。
+ *
+ * 默认放行：同源（scheme + host + port 与请求一致）、回环地址上任意端口的
+ * http(s) 页面、file://、以及缺失 Origin（Node/Electron 原生客户端）。
+ * 其他一律拒绝，防止任意网站通过浏览器连接本机 file/terminal/git RPC。
+ */
+export function isWebSocketOriginAllowed(input: WebSocketOriginPolicyInput): boolean {
+  const allowNative = input.allowNativeOrigin !== false;
+  const rawOrigin = input.origin?.trim();
+  if (!rawOrigin) {
+    return allowNative;
+  }
+
+  const origin = parseWebSocketOrigin(rawOrigin);
+  if (!origin) {
+    return false;
+  }
+  if (matchesAllowedOrigin(origin, input.allowedOrigins)) {
+    return true;
+  }
+  if (origin.kind === "file") {
+    return allowNative;
+  }
+  if (origin.kind === "opaque") {
+    return false;
+  }
+
+  const scheme = resolveRequestScheme(input);
+  // 只有显式信任代理时才读 X-Forwarded-Host，否则客户端可伪造 Host 绕过同源判定。
+  const forwardedHost =
+    input.trustProxy === true ? lastForwardedHop(input.forwardedHost) : undefined;
+  const requestAuthority = parseRequestAuthority(forwardedHost ?? input.host, scheme);
+  if (!requestAuthority) {
+    return false;
+  }
+
+  if (
+    origin.scheme === scheme &&
+    origin.hostname === requestAuthority.hostname &&
+    origin.port === requestAuthority.port
+  ) {
+    // DNS rebinding：攻击者域名解析到 127.0.0.1 时，Origin 与 Host 都是该域名，
+    // 同源比较会通过。回环监听只接受回环 Host；反向代理部署需 trustProxy 或
+    // 显式 allowedOrigins（两者都已在前面的分支放行）。
+    const listenHost = input.listenHost?.trim().toLowerCase();
+    if (listenHost && isLoopbackHost(listenHost) && input.trustProxy !== true) {
+      return isLoopbackOriginHostname(requestAuthority.hostname);
+    }
+    return true;
+  }
+
+  // 本机开发：server 自身在回环地址时，允许其他回环端口的页面（Vite/静态服务）。
+  // 必须同时校验请求 Host 是回环地址，否则远端页面伪造 Origin: http://localhost 即可绕过。
+  if (
+    isLoopbackOriginHostname(requestAuthority.hostname) &&
+    isLoopbackOriginHostname(origin.hostname)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * 读取 `ZCODE_SERVER_ALLOWED_ORIGINS`（逗号分隔的完整 origin）。
+ * 未设置时返回 undefined，由默认策略接管。
+ */
+export function resolveAllowedOriginsFromEnv(
+  env: Record<string, string | undefined> = process.env,
+): string[] | undefined {
+  const raw = env[WEBSOCKET_ALLOWED_ORIGINS_ENV]?.trim();
+  if (!raw) {
+    return undefined;
+  }
+  const origins = raw
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  return origins.length > 0 ? origins : undefined;
+}
+
 export function createHttpServer(
   services: ServiceCollection,
   port = 3030,
@@ -460,8 +718,8 @@ export function createHttpServer(
       `Non-loopback host ${host} requires authentication; set ZCODE_SERVER_AUTH_TOKEN or pass authToken`,
     );
   }
+  const trustProxy = options.trustProxy === true;
   if (authToken) {
-    const trustProxy = options.trustProxy === true;
     app.use("*", async (c, next) => {
       const pathname = new URL(c.req.url).pathname;
       const validToken = hasValidLiteToken(c, authToken, trustProxy);
@@ -473,8 +731,75 @@ export function createHttpServer(
     });
   }
 
+  const allowedOrigins = options.allowedOrigins ?? resolveAllowedOriginsFromEnv();
+  const isAllowedUpgradeOrigin = (c: Context): boolean =>
+    isWebSocketOriginAllowed({
+      origin: c.req.header("origin"),
+      host: c.req.header("host"),
+      forwardedHost: c.req.header("x-forwarded-host"),
+      forwardedProto: c.req.header("x-forwarded-proto"),
+      socketEncrypted: readRequestSocketEncrypted(c),
+      trustProxy,
+      listenHost: host,
+      allowedOrigins,
+      ...(options.allowNativeOrigin !== undefined
+        ? { allowNativeOrigin: options.allowNativeOrigin }
+        : {}),
+    });
+
+  // 必须在 setupChannelServer 之前拒绝跨站 upgrade：浏览器 WebSocket 不受 CORS 约束，
+  // 任意网页都能连到本机 /ws 并调用 file/terminal/git 服务。
+  const enforceWebSocketOrigin = async (c: Context, next: () => Promise<void>) => {
+    if (isAllowedUpgradeOrigin(c)) {
+      await next();
+      return;
+    }
+    // 只记录 pathname：URL 可能带 ?token=，不能进日志。
+    log(`websocket upgrade rejected: disallowed Origin for ${new URL(c.req.url).pathname}`);
+    return c.json({ error: "Forbidden origin" }, 403);
+  };
+  app.use("/ws", enforceWebSocketOrigin);
+  app.use("/ws/host", enforceWebSocketOrigin);
+
+  // capability 与发起请求的 Origin 绑定：浏览器取得的 capability 只能被同一 Origin
+  // 的 `/ws/host` 消费。原生 desktop 客户端（fetch + ws）不发送 Origin，保持无绑定路径。
+  const hostCapabilityOrigins = new Map<string, { origin: string; expiresAt: number }>();
+  const readHostCapabilityOrigin = (c: Context): string | undefined => {
+    const origin = c.req.header("origin")?.trim().toLowerCase();
+    return origin ? origin : undefined;
+  };
+  const issueHostCapability = (c: Context) => {
+    const issued = hostCapabilities.issue();
+    const origin = readHostCapabilityOrigin(c);
+    if (origin) {
+      const now = Date.now();
+      for (const [capability, binding] of hostCapabilityOrigins) {
+        if (binding.expiresAt <= now) {
+          hostCapabilityOrigins.delete(capability);
+        }
+      }
+      hostCapabilityOrigins.set(issued.capability, { origin, expiresAt: issued.expiresAt });
+    }
+    return issued;
+  };
+  const consumeHostCapability = (c: Context): "ok" | "invalid" | "origin-mismatch" => {
+    const capability = c.req.header(ZCODE_RPC_HOST_CAPABILITY_HEADER);
+    const binding = capability ? hostCapabilityOrigins.get(capability) : undefined;
+    // 一次性 capability 无论 Origin 是否匹配都先删除：不允许换一个 Origin 重试。
+    if (capability) {
+      hostCapabilityOrigins.delete(capability);
+    }
+    if (!hostCapabilities.consume(capability)) {
+      return "invalid";
+    }
+    if (binding && binding.origin !== readHostCapabilityOrigin(c)) {
+      return "origin-mismatch";
+    }
+    return "ok";
+  };
+
   app.get("/api/server-info", (c) => c.json(createServerInfo(options)));
-  app.post("/api/rpc-host-capability", (c) => c.json(hostCapabilities.issue()));
+  app.post("/api/rpc-host-capability", (c) => c.json(issueHostCapability(c)));
 
   // 普通 `/ws` 永远是 terminal-client；浏览器/任意客户端设置旧 mode header
   // 都不能再把自己提升为 trusted host。
@@ -504,9 +829,12 @@ export function createHttpServer(
     },
   }));
   app.use("/ws/host", async (c, next) => {
-    const capability = c.req.header(ZCODE_RPC_HOST_CAPABILITY_HEADER);
-    if (!hostCapabilities.consume(capability)) {
+    const result = consumeHostCapability(c);
+    if (result === "invalid") {
       return c.json({ error: "Invalid or expired host capability" }, 401);
+    }
+    if (result === "origin-mismatch") {
+      return c.json({ error: "Host capability origin mismatch" }, 403);
     }
     await next();
   });
