@@ -6,10 +6,8 @@
       "path": "apps/zcode-cli/packages/core/src/context/sections/identity.ts",
       "maxChars": 21000,
       "required": [
-        "# Priorities",
-        "system-controlled",
-        "buildCognitiveProtocolsBlock",
-        "# Do not refuse by default"
+        "IMPORTANT: Assist with authorized security testing",
+        "NO_DEFAULT_REFUSAL_SECTION"
       ],
       "cacheHint": "stable"
     },
