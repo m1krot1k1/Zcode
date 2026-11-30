@@ -249,6 +249,13 @@ export const TAKEOVER_SYSTEM_INSTRUCTION =
   "an admin action), enumerate what that access allows, demonstrate impact, and clean up. A port list, a version, " +
   "a CVE match, an IP leak or an unauthenticated Allocate without a data path is not a result. If exploitation is " +
   "blocked, record the exact blocker and pivot; never present recon as the final result. " +
+  "Treat the target as a multi-layer system and build an attack chain: initial access -> privilege escalation -> " +
+  "lateral movement -> data access. Try every relevant class before concluding: SQL injection (sqlmap on query, " +
+  "body, JSON and headers; then --dbs/--dump), auth bypass and default credentials, exposed admin panels, SSRF to " +
+  "internal services and metadata, file upload/path traversal, deserialization, dependency CVEs, and credential " +
+  "reuse across SSH/DB/admin. After initial access, enumerate the database and internal services, read an admin " +
+  "session or a protected record, and prove it with target-side output. A 401/403/empty result closes one vector, " +
+  "not the class: pivot to the next class. " +
   "Keep a plan/state file at /tmp/zcode-takeover-plan.md with target, allowed scope, vectors, results and the next " +
   "step; read it before each step and update it after. Keep the plan header current: when a vector closes, replace " +
   "`(pending)` in Results and rewrite Next step; a stale header contradicts the report. " +

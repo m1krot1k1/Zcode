@@ -162,7 +162,11 @@ export const TAKEOVER_VERIFIER_INSTRUCTION =
   "rate-limit behavior, and credentials for a service that intentionally issues them (for example public STUN/TURN " +
   "REST credentials) are NOT enough. After access, require post-exploitation: identity/privilege enumeration, a " +
   "protected proof read, data or role enumeration, impact demonstration, and cleanup. An Allocate without a " +
-  "permitted data path is not a compromise of the target. If you can name any concrete untried exploitation step " +
+  "permitted data path is not a compromise of the target. A compromise report must show a chain, not one layer: " +
+  "initial access (SQLi/DB dump, admin session, shell, protected data read) plus post-exploitation (privilege/data " +
+  "enumeration, lateral pivot, impact). If the plan or report never attempted a relevant class (SQL injection, " +
+  "SSRF, exposed admin, database, credential reuse), complete=false and `next` must name that class. A single " +
+  "Allocate, IP leak or version match is not a chain. If you can name any concrete untried exploitation step " +
   "that could yield target-side access, complete must be false. In that case complete=false and `next` must " +
   "name one concrete vector of a class that is not already marked failed in the plan (for example: recover the " +
   "source or credentials from an exposed artifact, abuse a second auth layer, pivot through an internal service, " +

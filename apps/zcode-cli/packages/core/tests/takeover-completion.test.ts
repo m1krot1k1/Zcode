@@ -23,6 +23,11 @@ describe("takeover completion verification", () => {
     );
     expect(TAKEOVER_SYSTEM_INSTRUCTION).toContain("post-exploitation");
     expect(TAKEOVER_SYSTEM_INSTRUCTION).toContain("never present recon as the final result");
+    expect(TAKEOVER_SYSTEM_INSTRUCTION).toContain("multi-layer system");
+    expect(TAKEOVER_SYSTEM_INSTRUCTION).toContain("sqlmap");
+    expect(TAKEOVER_SYSTEM_INSTRUCTION).toContain("lateral movement");
+    expect(TAKEOVER_VERIFIER_INSTRUCTION).toContain("show a chain, not one layer");
+    expect(TAKEOVER_VERIFIER_INSTRUCTION).toContain("SQL injection");
   });
 
 
