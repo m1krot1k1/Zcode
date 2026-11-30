@@ -21,7 +21,6 @@ import { migrateLegacyCommonMcp } from "./legacy.js";
 
 // 重新导出类型和函数
 
-
 export { migrateLegacyCommonMcp } from "./legacy.js";
 
 interface DirectoryMcpDescriptor {
@@ -347,14 +346,15 @@ async function readDirectoryServersFromPreferredSources(
   return readDirectoryServersFromFile(AGENTS_MCP_DESCRIPTOR, scope, workspacePath);
 }
 
-async function writeZCodeServersToFile(
+async function writeDirectoryServersToFile(
+  descriptor: DirectoryMcpDescriptor,
   scope: Exclude<McpScope, "common">,
   servers: Record<string, Record<string, unknown>>,
   workspacePath?: string,
 ): Promise<void> {
-  const filePath = buildDirectoryConfigPath(ZCODE_MCP_DESCRIPTOR, scope, workspacePath);
+  const filePath = buildDirectoryConfigPath(descriptor, scope, workspacePath);
   const current = (await readJsonObject(filePath)) ?? {};
-  const next = writeServerMapToJson(current, ZCODE_MCP_DESCRIPTOR.configKeyName, servers);
+  const next = writeServerMapToJson(current, descriptor.configKeyName, servers);
   await writeTextAtomic(filePath, `${JSON.stringify(next, null, 2)}\n`);
 }
 
@@ -396,12 +396,22 @@ export async function saveCliMcpToUserDirectory(
     return;
   }
 
-  const scope: Exclude<McpScope, "common"> = payload.projectPath ? "workspace" : "user";
-  const existingServers = await readDirectoryServersFromFile(
-    ZCODE_MCP_DESCRIPTOR,
-    scope,
-    payload.projectPath,
-  );
+  // Bug 原因: 此前删除/更新固定读写 ZCode settings，但重新加载时若 ZCode 文件为空会
+  // 回退读取 `.agents/mcp.json`，于是从 `.agents` 删掉的 server 又被读回来。现在按
+  // 读取时记录的 location 选择 descriptor 和 scope，读写 server 实际来源文件；
+  // 没有 location 时才保持写 ZCode 配置。
+  const descriptor = payload.location
+    ? findDescriptorByLocation(payload.location)
+    : ZCODE_MCP_DESCRIPTOR;
+  // location 存在时以它为准（project → workspace）；缺失时沿用有 projectPath 即
+  // workspace 的旧规则，避免 user scope 的 server 被误写到当前 workspace 文件。
+  const scope: Exclude<McpScope, "common"> =
+    payload.location?.scope === "project" || (!payload.location && payload.projectPath)
+      ? "workspace"
+      : "user";
+  const workspacePath =
+    scope === "workspace" ? (payload.location?.projectPath ?? payload.projectPath) : undefined;
+  const existingServers = await readDirectoryServersFromFile(descriptor, scope, workspacePath);
   const nextServers = Object.fromEntries(
     existingServers.map((server) => [server.name, server.config]),
   );
@@ -415,5 +425,5 @@ export async function saveCliMcpToUserDirectory(
     delete nextServers[payload.name];
   }
 
-  await writeZCodeServersToFile(scope, nextServers, payload.projectPath);
+  await writeDirectoryServersToFile(descriptor, scope, nextServers, workspacePath);
 }

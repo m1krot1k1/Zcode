@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -430,5 +430,187 @@ describe("MCP enabled state", () => {
       command: "npx",
       args: ["-y", "browser-mcp"],
     });
+  });
+});
+
+describe("MCP save routing by location", () => {
+  it("deletes a workspace-scope .agents server from .agents so it does not come back", async () => {
+    const home = makeTempRoot();
+    const workspacePath = join(makeTempRoot(), "workspace");
+    process.env.HOME = home;
+    mkdirSync(join(workspacePath, ".zcode"), { recursive: true });
+    mkdirSync(join(workspacePath, ".agents"), { recursive: true });
+    // 复现线上场景：ZCode 配置文件存在但没有 server，加载回退到 `.agents/mcp.json`。
+    // 旧实现把删除写到 ZCode 文件，`.agents` 里的 server 重载后就会复活。
+    writeFileSync(
+      join(workspacePath, ".zcode", "config.json"),
+      JSON.stringify({ mcp: { servers: {} } }),
+      "utf-8",
+    );
+    writeFileSync(
+      join(workspacePath, ".agents", "mcp.json"),
+      JSON.stringify({
+        mcpServers: {
+          browser: { command: "npx", args: ["-y", "browser-mcp"] },
+          keep: { command: "keep-mcp" },
+        },
+      }),
+      "utf-8",
+    );
+
+    const initial = await loadCliMcpFromUserDirectory({ workspacePath });
+    const server = initial.servers.find((item) => item.name === "browser");
+    expect(server?.location).toEqual({
+      source: "agents",
+      scope: "project",
+      directoryPath: join(workspacePath, ".agents"),
+      projectPath: workspacePath,
+    });
+
+    await saveCliMcpToUserDirectory({
+      action: "delete",
+      source: "zcodeagentmcp",
+      name: "browser",
+      projectPath: workspacePath,
+      location: server?.location,
+    });
+
+    const agents = JSON.parse(readFileSync(join(workspacePath, ".agents", "mcp.json"), "utf-8"));
+    expect(agents.mcpServers.browser).toBeUndefined();
+    expect(agents.mcpServers.keep).toEqual({ command: "keep-mcp" });
+    // ZCode 文件不能因这次删除被写入或补上 server。
+    const zcode = JSON.parse(readFileSync(join(workspacePath, ".zcode", "config.json"), "utf-8"));
+    expect(zcode.mcp.servers).toEqual({});
+
+    const reloaded = await loadCliMcpFromUserDirectory({ workspacePath });
+    expect(reloaded.servers.map((item) => item.name)).toEqual(["keep"]);
+  });
+
+  it("deletes a user-scope .agents server from .agents without touching .zcode", async () => {
+    const home = makeTempRoot();
+    process.env.HOME = home;
+    mkdirSync(join(home, ".agents"), { recursive: true });
+    writeFileSync(
+      join(home, ".agents", "mcp.json"),
+      JSON.stringify({ mcpServers: { docs: { command: "docs-mcp" } } }),
+      "utf-8",
+    );
+
+    const initial = await loadCliMcpFromUserDirectory();
+    const server = initial.servers.find((item) => item.name === "docs");
+    expect(server?.location).toEqual({
+      source: "agents",
+      scope: "user",
+      directoryPath: join(home, ".agents"),
+    });
+
+    await saveCliMcpToUserDirectory({
+      action: "delete",
+      source: "zcodeagentmcp",
+      name: "docs",
+      location: server?.location,
+    });
+
+    const agents = JSON.parse(readFileSync(join(home, ".agents", "mcp.json"), "utf-8"));
+    expect(agents.mcpServers).toEqual({});
+    expect(existsSync(join(home, ".zcode", "cli", "config.json"))).toBe(false);
+
+    const reloaded = await loadCliMcpFromUserDirectory();
+    expect(reloaded.servers).toEqual([]);
+  });
+
+  it("trusts a user-scope location even when a projectPath is present", async () => {
+    const home = makeTempRoot();
+    const workspacePath = join(makeTempRoot(), "workspace");
+    process.env.HOME = home;
+    mkdirSync(join(home, ".agents"), { recursive: true });
+    mkdirSync(join(workspacePath, ".zcode"), { recursive: true });
+    writeFileSync(
+      join(home, ".agents", "mcp.json"),
+      JSON.stringify({ mcpServers: { docs: { command: "docs-mcp" } } }),
+      "utf-8",
+    );
+    // 打开 workspace 时删除 user scope 的 server，不能因为存在 projectPath 就改 workspace 文件。
+    writeFileSync(
+      join(workspacePath, ".zcode", "config.json"),
+      JSON.stringify({ mcp: { servers: { workspaceOnly: { command: "workspace-mcp" } } } }),
+      "utf-8",
+    );
+    const workspaceRaw = readFileSync(join(workspacePath, ".zcode", "config.json"), "utf-8");
+
+    await saveCliMcpToUserDirectory({
+      action: "delete",
+      source: "zcodeagentmcp",
+      name: "docs",
+      projectPath: workspacePath,
+      location: { source: "agents", scope: "user", directoryPath: join(home, ".agents") },
+    });
+
+    const agents = JSON.parse(readFileSync(join(home, ".agents", "mcp.json"), "utf-8"));
+    expect(agents.mcpServers).toEqual({});
+    expect(readFileSync(join(workspacePath, ".zcode", "config.json"), "utf-8")).toBe(workspaceRaw);
+  });
+
+  it("upserts into .agents when the location points at agents", async () => {
+    const home = makeTempRoot();
+    const workspacePath = join(makeTempRoot(), "workspace");
+    process.env.HOME = home;
+    mkdirSync(join(workspacePath, ".agents"), { recursive: true });
+    writeFileSync(
+      join(workspacePath, ".agents", "mcp.json"),
+      JSON.stringify({ mcpServers: { browser: { command: "old-command" } } }),
+      "utf-8",
+    );
+
+    const initial = await loadCliMcpFromUserDirectory({ workspacePath });
+    const server = initial.servers.find((item) => item.name === "browser");
+
+    await saveCliMcpToUserDirectory({
+      action: "upsert",
+      source: "zcodeagentmcp",
+      name: "browser",
+      config: { command: "new-command", args: ["--flag"] },
+      projectPath: workspacePath,
+      location: server?.location,
+    });
+
+    const agents = JSON.parse(readFileSync(join(workspacePath, ".agents", "mcp.json"), "utf-8"));
+    expect(agents.mcpServers.browser).toEqual({ command: "new-command", args: ["--flag"] });
+    expect(existsSync(join(workspacePath, ".zcode", "config.json"))).toBe(false);
+
+    const reloaded = await loadCliMcpFromUserDirectory({ workspacePath });
+    expect(reloaded.servers.find((item) => item.name === "browser")?.config).toEqual({
+      command: "new-command",
+      args: ["--flag"],
+    });
+  });
+
+  it("keeps writing the zcode config for delete when no location is provided", async () => {
+    const home = makeTempRoot();
+    const workspacePath = join(makeTempRoot(), "workspace");
+    process.env.HOME = home;
+    mkdirSync(join(workspacePath, ".zcode"), { recursive: true });
+    mkdirSync(join(workspacePath, ".agents"), { recursive: true });
+    writeFileSync(
+      join(workspacePath, ".zcode", "config.json"),
+      JSON.stringify({
+        mcp: { servers: { browser: { command: "zcode-mcp" }, keep: { command: "keep-mcp" } } },
+      }),
+      "utf-8",
+    );
+    const agentsRaw = JSON.stringify({ mcpServers: { agentsOnly: { command: "agents-mcp" } } });
+    writeFileSync(join(workspacePath, ".agents", "mcp.json"), agentsRaw, "utf-8");
+
+    await saveCliMcpToUserDirectory({
+      action: "delete",
+      source: "zcodeagentmcp",
+      name: "browser",
+      projectPath: workspacePath,
+    });
+
+    const zcode = JSON.parse(readFileSync(join(workspacePath, ".zcode", "config.json"), "utf-8"));
+    expect(zcode.mcp.servers).toEqual({ keep: { command: "keep-mcp" } });
+    // 没有 location 时仍按旧契约写 ZCode 文件，不能顺手改动 `.agents`。
+    expect(readFileSync(join(workspacePath, ".agents", "mcp.json"), "utf-8")).toBe(agentsRaw);
   });
 });
