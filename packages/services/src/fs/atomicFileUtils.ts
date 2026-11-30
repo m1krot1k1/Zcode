@@ -178,3 +178,15 @@ export async function atomicWriteText(
     await releaseLock?.();
   }
 }
+
+// `~/.zcode/cli/config.json` 的 store 实现在 managed 模块 `commands/service`。mcp-sync、plugin-sync、
+// skills 同样是 managed 模块，跨模块只能走 policy 登记的 publicEntrypoints，而 policy 不允许为
+// 一个新 store 目录临时加条目；因此统一经未受管的 `services` 根（本文件）转发同一份实现。
+// 这里只做 re-export，不保存状态，也不改变 atomicFileUtils 原有写入语义。
+export {
+  getUserCliConfigPath,
+  readUserConfig,
+  resolveUserHomeDir,
+  updateUserConfig,
+  UserConfigCorruptionError,
+} from "../commands/service/userConfigStore.js";

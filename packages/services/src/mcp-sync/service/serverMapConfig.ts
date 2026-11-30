@@ -1,4 +1,5 @@
 import type { McpScope, McpServerConfig, SettingsDirectoryLocation } from "@zcode/shared";
+import { updateUserConfig } from "../../fs/atomicFileUtils.js";
 import { ENABLED_KEY, LEGACY_ENABLE_KEY, ZCODE_MCP_DESCRIPTOR } from "./descriptors.js";
 import { readJsonObject, writeTextAtomic } from "./fileAccess.js";
 import { buildDirectoryConfigPath, getUserZcodeMcpConfigPath } from "./paths.js";
@@ -106,12 +107,11 @@ export function writeServerMapToJson(
   };
 }
 
-async function readUserCliConfig(): Promise<Record<string, unknown>> {
-  return (await readJsonObject(getUserZcodeMcpConfigPath())) ?? {};
-}
-
-async function writeUserCliConfig(config: Record<string, unknown>): Promise<void> {
-  await writeTextAtomic(getUserZcodeMcpConfigPath(), `${JSON.stringify(config, null, 2)}\n`);
+function isUserZcodeConfigFile(
+  descriptor: DirectoryMcpDescriptor,
+  scope: Exclude<McpScope, "common">,
+): boolean {
+  return scope === "user" && descriptor.directorySource === ZCODE_MCP_DESCRIPTOR.directorySource;
 }
 
 function removeLegacyMcpEnabledOverride(
@@ -151,27 +151,23 @@ export async function cleanupLegacyMcpEnabledOverride(
   location: SettingsDirectoryLocation,
   name: string,
 ): Promise<void> {
-  const userConfig = await readUserCliConfig();
-  const result = removeLegacyMcpEnabledOverride(userConfig, location, name);
-  if (result.changed) {
-    await writeUserCliConfig(result.config);
-  }
+  await updateUserConfig((current) => {
+    const result = removeLegacyMcpEnabledOverride(current, location, name);
+    return result.changed ? result.config : null;
+  });
 }
 
-export async function writeServerEnabledToFile(
+function buildServerEnabledConfig(
+  current: Record<string, unknown>,
   descriptor: DirectoryMcpDescriptor,
   location: SettingsDirectoryLocation,
   name: string,
   enabled: boolean,
-): Promise<void> {
-  const scope: Exclude<McpScope, "common"> = location.scope === "project" ? "workspace" : "user";
-  const workspacePath = scope === "workspace" ? location.projectPath : undefined;
-  const filePath = buildDirectoryConfigPath(descriptor, scope, workspacePath);
-  const current = (await readJsonObject(filePath)) ?? {};
+): Record<string, unknown> | null {
   const serverMap = readServerMapFromJson(current, descriptor.configKeyName);
   const currentServer = serverMap[name];
   if (!isRecord(currentServer)) {
-    return;
+    return null;
   }
   // MCP 自身已有 mcp.servers/mcpServers 结构；禁用状态写在 server 配置对象内，
   // 避免把目录路径写到 mcp 顶层后和真实 MCP 配置混在一起。
@@ -184,6 +180,29 @@ export async function writeServerEnabledToFile(
   if (legacyCleanup.changed) {
     next = legacyCleanup.config;
   }
+  return next;
+}
+
+export async function writeServerEnabledToFile(
+  descriptor: DirectoryMcpDescriptor,
+  location: SettingsDirectoryLocation,
+  name: string,
+  enabled: boolean,
+): Promise<void> {
+  const scope: Exclude<McpScope, "common"> = location.scope === "project" ? "workspace" : "user";
+  const workspacePath = scope === "workspace" ? location.projectPath : undefined;
+  if (isUserZcodeConfigFile(descriptor, scope)) {
+    await updateUserConfig((current) =>
+      buildServerEnabledConfig(current, descriptor, location, name, enabled),
+    );
+    return;
+  }
+  const filePath = buildDirectoryConfigPath(descriptor, scope, workspacePath);
+  const current = (await readJsonObject(filePath)) ?? {};
+  const next = buildServerEnabledConfig(current, descriptor, location, name, enabled);
+  if (!next) {
+    return;
+  }
   await writeTextAtomic(filePath, `${JSON.stringify(next, null, 2)}\n`);
 }
 
@@ -193,16 +212,43 @@ export async function writeDirectoryServersToFile(
   servers: Record<string, Record<string, unknown>>,
   workspacePath?: string,
 ): Promise<void> {
+  if (isUserZcodeConfigFile(descriptor, scope)) {
+    await updateUserConfig((current) =>
+      writeServerMapToJson(current, descriptor.configKeyName, servers),
+    );
+    return;
+  }
   const filePath = buildDirectoryConfigPath(descriptor, scope, workspacePath);
   const current = (await readJsonObject(filePath)) ?? {};
   const next = writeServerMapToJson(current, descriptor.configKeyName, servers);
   await writeTextAtomic(filePath, `${JSON.stringify(next, null, 2)}\n`);
 }
 
-export async function writeZCodeServersToFile(
-  scope: Exclude<McpScope, "common">,
-  servers: Record<string, Record<string, unknown>>,
-  workspacePath?: string,
-): Promise<void> {
-  await writeDirectoryServersToFile(ZCODE_MCP_DESCRIPTOR, scope, servers, workspacePath);
+/**
+ * 读取用户 CLI config 的 server map，并把存量 enable 收敛为 enabled。
+ * 写入走 config-store 的锁内 read-modify-write，避免拿旧快照覆盖并发写入的其它 section；
+ * 写盘失败不阻断读取（内存结果已正确，下次加载会重试）。
+ */
+export async function readUserServerMapWithLegacyMigration(
+  parsed: Record<string, unknown>,
+  configKeyName: McpConfigKeyName,
+): Promise<Record<string, Record<string, unknown>>> {
+  const migration = migrateLegacyEnableFlag(readServerMapFromJson(parsed, configKeyName));
+  if (!migration.changed) {
+    return migration.servers;
+  }
+
+  try {
+    await updateUserConfig((current) => {
+      const latest = migrateLegacyEnableFlag(readServerMapFromJson(current, configKeyName));
+      return latest.changed ? writeServerMapToJson(current, configKeyName, latest.servers) : null;
+    });
+  } catch (error) {
+    console.warn(
+      "[mcp-sync] legacy enable migration failed:",
+      getUserZcodeMcpConfigPath(),
+      formatErrorMessage(error),
+    );
+  }
+  return migration.servers;
 }

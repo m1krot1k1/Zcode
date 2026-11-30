@@ -35,10 +35,9 @@ import {
 import {
   getCommandEnabled,
   readCommandEnabledOverridesFromUserConfig,
-  readUserCliConfig,
   setCommandEnabledOverride,
-  writeUserCliConfig,
 } from "./userConfig.js";
+import { updateUserConfig } from "./userConfigStore.js";
 
 interface CommandsServiceOptions {
   isDesktopRuntime?: boolean;
@@ -128,7 +127,7 @@ export function createCommandsService(_options?: CommandsServiceOptions): IComma
       descriptor.format,
     );
     await writeFile(filePath, content, "utf-8");
-    await writeUserCliConfig(setCommandEnabledOverride(await readUserCliConfig(), filePath, true));
+    await updateUserConfig((current) => setCommandEnabledOverride(current, filePath, true));
 
     const parsed = CommandFileParser.parseCommandFile(content, filePath, descriptor.format);
     if (!parsed) {
@@ -203,19 +202,17 @@ export function createCommandsService(_options?: CommandsServiceOptions): IComma
     await mkdir(dirname(newFilePath), { recursive: true });
     await writeFile(newFilePath, content, "utf-8");
 
-    if (
-      params.oldFilePath &&
-      params.oldFilePath !== newFilePath &&
-      enabledOverrides.has(params.oldFilePath)
-    ) {
+    const oldFilePath = params.oldFilePath;
+    if (oldFilePath && oldFilePath !== newFilePath && enabledOverrides.has(oldFilePath)) {
       // 禁用状态按命令文件路径存放；编辑命令改名会换文件路径，必须迁移 override，
       // 否则用户刚禁用的命令会因为改名重新启用。
-      const migratedConfig = setCommandEnabledOverride(
-        setCommandEnabledOverride(await readUserCliConfig(), params.oldFilePath, true),
-        newFilePath,
-        enabledOverrides.get(params.oldFilePath) ?? true,
+      await updateUserConfig((current) =>
+        setCommandEnabledOverride(
+          setCommandEnabledOverride(current, oldFilePath, true),
+          newFilePath,
+          enabledOverrides.get(oldFilePath) ?? true,
+        ),
       );
-      await writeUserCliConfig(migratedConfig);
     }
 
     const parsed = CommandFileParser.parseCommandFile(content, newFilePath, descriptor.format);
@@ -256,18 +253,13 @@ export function createCommandsService(_options?: CommandsServiceOptions): IComma
         throw error;
       }
     }
-    await writeUserCliConfig(
-      setCommandEnabledOverride(await readUserCliConfig(), params.filePath, true),
-    );
+    await updateUserConfig((current) => setCommandEnabledOverride(current, params.filePath, true));
   }
 
   async function setCommandEnabled(params: CommandSetEnabledParams): Promise<void> {
-    const nextConfig = setCommandEnabledOverride(
-      await readUserCliConfig(),
-      params.filePath,
-      params.enabled,
+    await updateUserConfig((current) =>
+      setCommandEnabledOverride(current, params.filePath, params.enabled),
     );
-    await writeUserCliConfig(nextConfig);
   }
 
   async function getPrimaryUserCommandsDirectory(params?: {

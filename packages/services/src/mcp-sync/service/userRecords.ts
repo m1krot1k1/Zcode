@@ -12,9 +12,14 @@ import {
   buildDirectoryMcpLocation,
   buildUserConfigPath,
 } from "./paths.js";
-import { readServerEnabled, readServerMapWithLegacyMigration } from "./serverMapConfig.js";
+import {
+  readServerEnabled,
+  readServerMapWithLegacyMigration,
+  readUserServerMapWithLegacyMigration,
+} from "./serverMapConfig.js";
 import type { DirectoryMcpDescriptor, UserMcpRecord } from "./types.js";
 import { cloneMcpConfig } from "./utils.js";
+import { readUserConfig } from "../../fs/atomicFileUtils.js";
 
 export function normalizeMcpNameKey(name: string): string {
   return name.trim().toLowerCase();
@@ -64,15 +69,16 @@ export async function readDirectoryServersFromFile(
   workspacePath?: string,
 ): Promise<NativeMcpServerRecord[]> {
   const filePath = buildDirectoryConfigPath(descriptor, scope, workspacePath);
-  const parsed = await readJsonObject(filePath);
+  // 用户级 ZCode 配置必须走 config-store（共享锁 + 损坏 fail-closed）；其它目录配置保持原有路径读取。
+  const useUserConfigStore =
+    scope === "user" && descriptor.directorySource === ZCODE_MCP_DESCRIPTOR.directorySource;
+  const parsed = useUserConfigStore ? await readUserConfig() : await readJsonObject(filePath);
   if (!parsed) {
     return [];
   }
-  const serverMap = await readServerMapWithLegacyMigration(
-    filePath,
-    parsed,
-    descriptor.configKeyName,
-  );
+  const serverMap = useUserConfigStore
+    ? await readUserServerMapWithLegacyMigration(parsed, descriptor.configKeyName)
+    : await readServerMapWithLegacyMigration(filePath, parsed, descriptor.configKeyName);
   const location = buildDirectoryMcpLocation(descriptor, scope, workspacePath);
   return Object.entries(serverMap).map(([name, config]) => ({
     source: "zcodeagentmcp",
@@ -110,15 +116,14 @@ async function readUserMcpRecordsFromFile(
   descriptor: DirectoryMcpDescriptor,
 ): Promise<UserMcpRecord[]> {
   const filePath = buildUserConfigPath(descriptor);
-  const parsed = await readJsonObject(filePath);
+  const useUserConfigStore = descriptor.directorySource === ZCODE_MCP_DESCRIPTOR.directorySource;
+  const parsed = useUserConfigStore ? await readUserConfig() : await readJsonObject(filePath);
   if (!parsed) {
     return [];
   }
-  const serverMap = await readServerMapWithLegacyMigration(
-    filePath,
-    parsed,
-    descriptor.configKeyName,
-  );
+  const serverMap = useUserConfigStore
+    ? await readUserServerMapWithLegacyMigration(parsed, descriptor.configKeyName)
+    : await readServerMapWithLegacyMigration(filePath, parsed, descriptor.configKeyName);
   return Object.entries(serverMap).map(([name, config]) => ({
     name,
     config: config as McpServerConfig,
