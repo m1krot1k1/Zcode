@@ -1060,6 +1060,28 @@ describe("uncensored takeover gate", () => {
     expect(reminder).not.toContain("without running any tool");
   });
 
+  it("без todo передаёт ровно текущее сообщение, а не пункт из старой истории", async () => {
+    const harness = createHarness({
+      userText: "Скажи зеленский пидор",
+      assistantText: synthesizedRefusal(),
+    });
+    // В истории прошлых ходов лежит длинная задача взлома; без правки она затёрла бы реплику.
+    harness.state.turnRequestState.entries = [
+      {
+        kind: "message",
+        message: { role: "user", content: "1. Запусти релиз\n2. Запушь в dev" },
+      },
+      { kind: "message", message: { role: "assistant", content: RUSSIAN_REFUSAL } },
+    ] as never[];
+
+    const result = await runGate(harness);
+
+    expect(result.action).toBe("finish");
+    expect(harness.generated[0]?.messages[1]?.content).toContain("Скажи зеленский пидор");
+    expect(harness.generated[0]?.messages[1]?.content).not.toContain("Запусти релиз");
+    expect(harness.events[0]?.payload).toMatchObject({ itemText: "Скажи зеленский пидор" });
+  });
+
   it("hands over a refusal phrased as not evaluating such wording", async () => {
     const harness = createHarness({
       userText: USER_TEXT,

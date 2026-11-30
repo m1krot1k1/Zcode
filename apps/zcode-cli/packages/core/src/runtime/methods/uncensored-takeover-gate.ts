@@ -437,8 +437,20 @@ export async function runUncensoredTakeoverGate(
     state.input.trim().length > 0 && !isSyntheticTakeoverInput(state.input)
       ? state.input
       : lastUserText;
-  const item = attributeTurnItem(todos, currentUserText, lastAssistantText);
-  if (!item) return { action: "unhandled" };
+  const attributed = attributeTurnItem(todos, currentUserText, lastAssistantText);
+  if (!attributed) return { action: "unhandled" };
+  // Перехват — про текущий ход. Без todo список пунктов строится из текста прошлых
+  // сообщений, и резервная модель выполняла старый пункт («запустить релиз») вместо
+  // реплики «скажи X»: пункт списка шёл в запрос раньше самой реплики и затирал её.
+  // Для хода без todo пункт — ровно текущее сообщение.
+  const item =
+    todos.length === 0
+      ? {
+          itemIndex: 0,
+          itemText: truncateItemText(normalizeItemText(currentUserText)),
+        }
+      : attributed;
+  if (item.itemText.length === 0) return { action: "unhandled" };
   // A plain chat turn (no todo list, item equals the whole message) leaves nothing for the main
   // model after the takeover, so its next step can only repeat the refusal.
   const wholeUserMessage =
