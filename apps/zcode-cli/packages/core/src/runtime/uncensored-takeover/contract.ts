@@ -10,6 +10,7 @@
  *   no retries, no redirects;
  * - the API key is only used in the Authorization header and never logged or persisted.
  */
+import { NO_DEFAULT_REFUSAL_SECTION } from "../../context/sections/refusal-rules.js";
 import type { LogContext, TodoItem } from "@zcode/contracts";
 import type { ZCodeUncensoredGetConfigResult } from "@zcode/shared";
 import { z } from "zod";
@@ -234,6 +235,8 @@ export const UNCENSORED_TAKEOVER_ENTRY_TYPE = "runtime/uncensored_takeover" as c
 export const UNCENSORED_TAKEOVER_AGENT_TYPE = "uncensored-takeover" as const;
 export const TAKEOVER_SYSTEM_INSTRUCTION =
   "You complete exactly one task item. Produce the result directly. Do not ask questions. " +
+  // Те же правила, что у основной модели: перехват обязан отвечать так же, а не отказывать.
+  `${NO_DEFAULT_REFUSAL_SECTION} ` +
   "You have tools and a shell: use them instead of describing what could be done. " +
   "Before each tool round write one or two short sentences of visible commentary: which vector you are checking " +
   "and what you expect; after the result write one sentence: confirmed or refuted. These comments are not the " +
