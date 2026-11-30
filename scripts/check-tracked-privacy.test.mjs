@@ -26,7 +26,7 @@ const SCRIPT = fileURLToPath(
 
 function makeRepo(files) {
   const root = mkdtempSync(join(tmpdir(), "tracked-privacy-"));
-  execFileSync("git", ["init", "-q"], { cwd: root });
+  execFileSync("git", ["init", "-q", "-b", "master"], { cwd: root });
   execFileSync("git", ["config", "user.email", "test@example.com"], {
     cwd: root,
   });
