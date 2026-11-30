@@ -7,7 +7,7 @@
     {
       "id": "identity-stable",
       "path": "apps/zcode-cli/packages/core/src/context/sections/identity.ts",
-      "chars": 19684,
+      "chars": 20024,
       "estimatedTokens": 4020
     },
     {

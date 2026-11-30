@@ -4,7 +4,7 @@
     {
       "id": "identity-stable",
       "path": "apps/zcode-cli/packages/core/src/context/sections/identity.ts",
-      "maxChars": 20000,
+      "maxChars": 21000,
       "required": [
         "# Priorities",
         "system-controlled",

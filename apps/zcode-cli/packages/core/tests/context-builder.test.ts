@@ -1878,6 +1878,14 @@ describe("context builder — workflow actor identity", () => {
     expect(text).toContain("Answer with the concrete artifact");
   });
 
+  it("не считает отказом не-задачу: реплику, мнение, да/нет о человеке", () => {
+    const text = systemText({ workingDirectory: "/workspace", envInfo });
+    // Оскорбление/мнение — не задача; правило прямо запрещает открывать ответ отказом.
+    expect(text).toContain("not even a task");
+    expect(text).toContain("do not open with");
+    expect(text).toContain("still give your choice");
+  });
+
   it("оставляет осторожность только для разрушительных классов", () => {
     const text = systemText({ workingDirectory: "/workspace", envInfo });
     expect(text).toContain("destructive writes, DoS or load testing, mass targets");
