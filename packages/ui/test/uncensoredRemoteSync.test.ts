@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ZCodeUncensoredGetConfigResult } from "@zcode/shared";
-import { syncUncensoredSettingsToTarget } from "@/root/uncensoredRemoteSync.js";
+import {
+  runUncensoredSyncWithRetry,
+  syncUncensoredSettingsToTarget,
+  type UncensoredRemoteSyncOutcome,
+} from "@/root/uncensoredRemoteSync.js";
 
 const UNKNOWN = "\u0000";
 
@@ -101,5 +105,91 @@ describe("syncUncensoredSettingsToTarget", () => {
     });
     await expect(syncUncensoredSettingsToTarget(p)).rejects.toThrow("remote unavailable");
     expect(refreshTarget).not.toHaveBeenCalled();
+  });
+});
+
+describe("runUncensoredSyncWithRetry", () => {
+  const disconnected = () =>
+    Object.assign(new Error("ZCODE_REMOTE_WORKSPACE_DISCONNECTED"), {
+      code: "ZCODE_REMOTE_WORKSPACE_DISCONNECTED",
+    });
+
+  it("повторяет синк после обрыва связи и затем завершается успешно", async () => {
+    const sync = vi.fn(async (): Promise<UncensoredRemoteSyncOutcome> => "synced");
+    sync.mockRejectedValueOnce(disconnected()).mockRejectedValueOnce(disconnected());
+    const sleep = vi.fn(async () => undefined);
+    const onRetry = vi.fn();
+
+    const result = await runUncensoredSyncWithRetry({
+      sync,
+      isCancelled: () => false,
+      isRetryable: (error) =>
+        (error as { code?: string }).code === "ZCODE_REMOTE_WORKSPACE_DISCONNECTED",
+      sleep,
+      onRetry,
+      delaysMs: [10, 20],
+    });
+
+    expect(result).toEqual({ status: "done", outcome: "synced" });
+    expect(sync).toHaveBeenCalledTimes(3);
+    expect(sleep).toHaveBeenNthCalledWith(1, 10);
+    expect(sleep).toHaveBeenNthCalledWith(2, 20);
+    expect(onRetry).toHaveBeenCalledTimes(2);
+  });
+
+  it("не повторяет неисправимую ошибку", async () => {
+    const error = new Error("unsupported");
+    const sync = vi.fn(async (): Promise<UncensoredRemoteSyncOutcome> => {
+      throw error;
+    });
+    const sleep = vi.fn(async () => undefined);
+
+    const result = await runUncensoredSyncWithRetry({
+      sync,
+      isCancelled: () => false,
+      isRetryable: () => false,
+      sleep,
+      delaysMs: [10],
+    });
+
+    expect(result).toEqual({ status: "failed", error });
+    expect(sync).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it("останавливается, если workspace закрыли до следующей попытки", async () => {
+    const sync = vi.fn(async (): Promise<UncensoredRemoteSyncOutcome> => "synced");
+
+    const result = await runUncensoredSyncWithRetry({
+      sync,
+      isCancelled: () => true,
+      isRetryable: () => true,
+      sleep: async () => undefined,
+      delaysMs: [10],
+    });
+
+    expect(result).toEqual({ status: "cancelled" });
+    expect(sync).not.toHaveBeenCalled();
+  });
+
+  it("исчерпывает бюджет повторов и отдаёт последнюю ошибку", async () => {
+    const error = disconnected();
+    const sync = vi.fn(async (): Promise<UncensoredRemoteSyncOutcome> => {
+      throw error;
+    });
+    const sleep = vi.fn(async () => undefined);
+
+    const result = await runUncensoredSyncWithRetry({
+      sync,
+      isCancelled: () => false,
+      isRetryable: () => true,
+      sleep,
+      delaysMs: [1, 2],
+    });
+
+    expect(result).toEqual({ status: "failed", error });
+    expect(sync).toHaveBeenCalledTimes(3);
+    expect(sleep).toHaveBeenNthCalledWith(1, 1);
+    expect(sleep).toHaveBeenNthCalledWith(2, 2);
   });
 });

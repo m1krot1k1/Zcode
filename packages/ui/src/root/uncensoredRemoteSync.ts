@@ -36,6 +36,48 @@ function configSignature(
   return providers.map(providerSignature).sort().join("\u0002");
 }
 
+export type UncensoredRemoteSyncRetryResult =
+  | { status: "done"; outcome: UncensoredRemoteSyncOutcome }
+  | { status: "cancelled" }
+  | { status: "failed"; error: unknown };
+
+export interface UncensoredRemoteSyncRetryOptions {
+  sync: () => Promise<UncensoredRemoteSyncOutcome>;
+  isCancelled: () => boolean;
+  isRetryable: (error: unknown) => boolean;
+  sleep: (ms: number) => Promise<void>;
+  onRetry?: (attempt: number, delayMs: number, error: unknown) => void;
+  delaysMs?: readonly number[];
+}
+
+/**
+ * Повторяет перенос настроек, пока Remote Host недоступен. Прокси отдаёт
+ * `ZCODE_REMOTE_WORKSPACE_DISCONNECTED` и на монтировании, и после реконнекта;
+ * один эффект без повторов оставлял удалённый реестр без mirror-провайдера.
+ * Общий бюджет ~8 минут; после него workspace нужно переоткрыть.
+ */
+const DEFAULT_SYNC_RETRY_DELAYS_MS: readonly number[] = [
+  2_000, 5_000, 10_000, 20_000, 30_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000,
+];
+
+export async function runUncensoredSyncWithRetry(
+  options: UncensoredRemoteSyncRetryOptions,
+): Promise<UncensoredRemoteSyncRetryResult> {
+  const delays = options.delaysMs ?? DEFAULT_SYNC_RETRY_DELAYS_MS;
+  for (let attempt = 0; ; attempt += 1) {
+    if (options.isCancelled()) return { status: "cancelled" };
+    try {
+      return { status: "done", outcome: await options.sync() };
+    } catch (error) {
+      if (!options.isRetryable(error)) return { status: "failed", error };
+      const delay = delays[attempt];
+      if (delay === undefined) return { status: "failed", error };
+      options.onRetry?.(attempt + 1, delay, error);
+      await options.sleep(delay);
+    }
+  }
+}
+
 export async function syncUncensoredSettingsToTarget(
   ports: UncensoredRemoteSyncPorts,
 ): Promise<UncensoredRemoteSyncOutcome> {
