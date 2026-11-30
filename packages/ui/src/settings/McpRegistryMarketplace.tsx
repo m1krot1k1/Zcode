@@ -33,8 +33,28 @@ import {
 
 const PRELOAD_BATCH_SIZE = 4;
 
-/** 精选目录按会话缓存：Registry 只支持 search，没有 browse/count 接口。 */
-let curatedPreload: Promise<McpRegistryMarketplaceEntry[]> | null = null;
+/**
+ * 精选目录缓存：Registry 只支持 search，没有 browse/count 接口。
+ *
+ * 每次进入 MCP 设置页默认刷新，但用 10 分钟窗口节流：切换设置页不应在每次
+ * remount 时重发几十个 search 请求；窗口外的进入会重新请求，让 CDN 新上架的
+ * 条目无需手动刷新即可见。
+ */
+export const MCP_REGISTRY_CATALOG_TTL_MS = 10 * 60_000;
+let curatedPreload: {
+  promise: Promise<McpRegistryMarketplaceEntry[]>;
+  loadedAt: number;
+} | null = null;
+
+export function isMcpRegistryCatalogCacheFresh(loadedAt: number, now = Date.now()): boolean {
+  return now - loadedAt < MCP_REGISTRY_CATALOG_TTL_MS;
+}
+
+function freshCuratedPreload(now = Date.now()): Promise<McpRegistryMarketplaceEntry[]> | null {
+  if (!curatedPreload) return null;
+  if (!isMcpRegistryCatalogCacheFresh(curatedPreload.loadedAt, now)) return null;
+  return curatedPreload.promise;
+}
 
 /** 清掉会话级精选缓存，让重新加载重新请求 Registry。 */
 export function resetMcpRegistryCatalogPreloadForTests(): void {
@@ -100,9 +120,9 @@ export function McpRegistryMarketplace({
   useEffect(() => {
     let active = true;
     setPreloadLoading(true);
-    const task =
-      curatedPreload ?? loadCuratedEntries((name) => mcpSyncService.searchMarketplace(name));
-    curatedPreload = task;
+    const cached = freshCuratedPreload();
+    const task = cached ?? loadCuratedEntries((name) => mcpSyncService.searchMarketplace(name));
+    if (!cached) curatedPreload = { promise: task, loadedAt: Date.now() };
     task
       .then((loaded) => {
         if (!active || loaded.length === 0) return;
@@ -110,7 +130,7 @@ export function McpRegistryMarketplace({
       })
       .catch((cause: unknown) => {
         if (!active) return;
-        if (curatedPreload === task) curatedPreload = null;
+        if (curatedPreload?.promise === task) curatedPreload = null;
         const message = cause instanceof Error ? cause.message : String(cause);
         logger.warn("[McpRegistryMarketplace] curated registry preload failed", {
           error: message,
@@ -181,7 +201,7 @@ export function McpRegistryMarketplace({
     setPreloadLoading(true);
     try {
       const loaded = await loadCuratedEntries((name) => mcpSyncService.searchMarketplace(name));
-      curatedPreload = Promise.resolve(loaded);
+      curatedPreload = { promise: Promise.resolve(loaded), loadedAt: Date.now() };
       setCatalogEntries((current) => mergeMcpRegistryEntries(current, loaded));
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);
@@ -350,10 +370,10 @@ export function McpRegistryMarketplace({
           {viewEntries.map(({ item: entry, rank, badges, similarCount }) => (
             <li
               key={entry.id}
-              className="space-y-3 rounded-xl border border-card-border bg-card px-4 py-3"
+              className="space-y-2 rounded-lg border border-card-border bg-card px-3 py-2.5"
               data-testid={`mcp-registry-entry-${entry.id}`}
             >
-              <div className="min-w-0 space-y-1">
+              <div className="min-w-0 space-y-0.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge
                     variant="outline"
@@ -382,11 +402,13 @@ export function McpRegistryMarketplace({
                   ) : null}
                 </div>
                 {entry.description ? (
-                  <p className="text-ui-sm text-foreground-subtle">{entry.description}</p>
+                  <p className="line-clamp-2 text-ui-sm text-foreground-subtle">
+                    {entry.description}
+                  </p>
                 ) : null}
                 {entry.repositoryUrl ? (
                   <a
-                    className="block break-all font-mono text-ui-xs text-foreground-subtle underline-offset-2 hover:underline"
+                    className="block truncate font-mono text-ui-xs text-foreground-subtle underline-offset-2 hover:underline"
                     href={entry.repositoryUrl}
                     target="_blank"
                     rel="noreferrer"
@@ -396,13 +418,13 @@ export function McpRegistryMarketplace({
                 ) : null}
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 {entry.options.map((option, index) => (
                   <div
                     key={`${entry.id}-${option.kind}-${index}`}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted px-3 py-2"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/60 px-2.5 py-1.5"
                   >
-                    <div className="min-w-0 space-y-1">
+                    <div className="min-w-0 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge variant="outline">
                           {option.kind === "stdio"
@@ -420,16 +442,22 @@ export function McpRegistryMarketplace({
                           {intl.formatMessage({ id: "settings.mcp.registry.requiresAuth" })}
                         </p>
                       ) : null}
-                      {option.requiredEnv?.length ? (
+                      {option.requiredEnv?.some((item) => item.required) ? (
                         <p className="break-all text-ui-xs text-foreground-subtle">
                           {intl.formatMessage({ id: "settings.mcp.registry.requiredEnv" })}:{" "}
-                          {option.requiredEnv.map((item) => item.name).join(", ")}
+                          {option.requiredEnv
+                            .filter((item) => item.required)
+                            .map((item) => item.name)
+                            .join(", ")}
                         </p>
                       ) : null}
-                      {option.requiredHeaders?.length ? (
+                      {option.requiredHeaders?.some((item) => item.required) ? (
                         <p className="break-all text-ui-xs text-foreground-subtle">
                           {intl.formatMessage({ id: "settings.mcp.registry.requiredHeaders" })}:{" "}
-                          {option.requiredHeaders.map((item) => item.name).join(", ")}
+                          {option.requiredHeaders
+                            .filter((item) => item.required)
+                            .map((item) => item.name)
+                            .join(", ")}
                         </p>
                       ) : null}
                     </div>

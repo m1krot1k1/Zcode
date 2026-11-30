@@ -9,6 +9,7 @@ import type {
 import {
   buildInstalledPluginDisplayGroups,
   buildPluginMcpServerItems,
+  filterPluginMcpServersDuplicatedInLocal,
   filterLocalMcpServers,
   groupCommandsByPlugin,
   groupPluginMcpServersByPlugin,
@@ -16,6 +17,35 @@ import {
 } from "@/settings/pluginManagedResourceGroups.js";
 
 describe("pluginManagedResourceGroups", () => {
+  it("hides a plugin MCP server that is already saved as a local server", () => {
+    const items = [
+      {
+        active: true,
+        id: "plugin-a:browser",
+        name: "browser",
+        pluginEnabled: true,
+        pluginId: "plugin-a@market-a",
+        pluginMarketplace: "market-a",
+        pluginName: "Browser Use",
+        runtimeServerName: "plugin:browser-use:browser",
+      },
+      {
+        active: true,
+        id: "plugin-a:fetch",
+        name: "fetch",
+        pluginEnabled: true,
+        pluginId: "plugin-a@market-a",
+        pluginMarketplace: "market-a",
+        pluginName: "Browser Use",
+        runtimeServerName: "plugin:browser-use:fetch",
+      },
+    ];
+
+    const filtered = filterPluginMcpServersDuplicatedInLocal(items, ["Browser", "other"]);
+
+    expect(filtered.map((item) => item.name)).toEqual(["fetch"]);
+  });
+
   it("groups MCP servers by stable plugin id and keeps attention rows first", () => {
     const groups = groupPluginMcpServersByPlugin([
       {

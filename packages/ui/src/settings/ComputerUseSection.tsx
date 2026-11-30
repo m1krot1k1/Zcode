@@ -809,6 +809,25 @@ export function ComputerUseSection({
                       )
                 }
               />
+              {!availableStatus && settled ? (
+                <SettingsRow
+                  controlLayout="wide"
+                  label={intl.formatMessage({ id: "cuaPermission.status.helperUnavailable" })}
+                  description={intl.formatMessage({
+                    id: "cuaPermission.status.helperUnavailableDescription",
+                  })}
+                  control={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void refresh()}
+                    >
+                      {intl.formatMessage({ id: "cuaPermission.status.retry" })}
+                    </Button>
+                  }
+                />
+              ) : null}
             </SettingsGroupCard>
           ) : null}
         </>

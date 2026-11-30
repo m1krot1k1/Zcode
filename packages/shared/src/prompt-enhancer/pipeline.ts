@@ -23,6 +23,61 @@ export interface ParsedEnhancerResponse {
   }>;
 }
 
+/**
+ * Extracts the first balanced `{…}` object from prose.
+ *
+ * Models occasionally prefix the JSON with a sentence even when the contract
+ * forbids it. Refusing the whole answer loses a valid enhancement, so the
+ * parser recovers the object while still requiring the documented shape.
+ * Braces inside JSON strings are ignored.
+ */
+function extractBalancedJsonObject(text: string): string | null {
+  const start = text.indexOf("{");
+  if (start === -1) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = start; index < text.length; index += 1) {
+    const character = text[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (character === "\\") escaped = true;
+      else if (character === '"') inString = false;
+      continue;
+    }
+    if (character === '"') {
+      inString = true;
+      continue;
+    }
+    if (character === "{") depth += 1;
+    else if (character === "}") {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, index + 1);
+    }
+  }
+  return null;
+}
+
+/** Common lead-ins a model adds before a plain-text prompt. */
+const PLAIN_TEXT_PREAMBLE =
+  /^(?:(?:here(?:'s| is)|below is|the (?:improved|enhanced) (?:prompt|version)|improved prompt|улучшенн\w+ (?:промпт|версия)|вот|ниже)\b[^\n]*:\s*\n?)/iu;
+
+function stripPlainTextPreamble(text: string): string {
+  return text.replace(PLAIN_TEXT_PREAMBLE, "").trim();
+}
+
+function uniqueStrings(values: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const value of values) {
+    const key = value.trim().toLowerCase();
+    if (key.length === 0 || seen.has(key)) continue;
+    seen.add(key);
+    result.push(value.trim());
+  }
+  return result;
+}
+
 const MAX_CLARIFICATIONS = 20;
 const MAX_ASSUMPTIONS = 20;
 const MAX_ASSUMPTION_CHARS = 1_000;
@@ -44,15 +99,26 @@ export function parseEnhancedPromptResponse(raw: string): ParsedEnhancerResponse
     parsed = JSON.parse(candidate);
   } catch {
     const plain = candidate.replace(/^```[^\n]*\n?|```$/gu, "").trim();
-    if (plain.length === 0) {
-      throw new PromptEnhanceError("empty_result", "Empty model output");
+    const recovered = extractBalancedJsonObject(plain);
+    if (recovered) {
+      try {
+        parsed = JSON.parse(recovered);
+      } catch {
+        parsed = undefined;
+      }
     }
-    return {
-      enhancedText: plain,
-      addedClarifications: [],
-      assumptions: [],
-      capabilitySuggestions: [],
-    };
+    if (parsed === undefined) {
+      const text = stripPlainTextPreamble(plain);
+      if (text.length === 0) {
+        throw new PromptEnhanceError("empty_result", "Empty model output");
+      }
+      return {
+        enhancedText: text,
+        addedClarifications: [],
+        assumptions: [],
+        capabilitySuggestions: [],
+      };
+    }
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new PromptEnhanceError("model_failed", "Enhancer response is not a JSON object");
@@ -63,9 +129,11 @@ export function parseEnhancedPromptResponse(raw: string): ParsedEnhancerResponse
     throw new PromptEnhanceError("empty_result", "Enhancer response has no enhancedText");
   }
   const clarifications: string[] = Array.isArray(record.addedClarifications)
-    ? record.addedClarifications
-        .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
-        .slice(0, MAX_CLARIFICATIONS)
+    ? uniqueStrings(
+        record.addedClarifications.filter(
+          (item): item is string => typeof item === "string" && item.trim().length > 0,
+        ),
+      ).slice(0, MAX_CLARIFICATIONS)
     : [];
   const assumptions: ParsedEnhancerResponse["assumptions"] = Array.isArray(record.assumptions)
     ? record.assumptions
@@ -106,7 +174,20 @@ export function parseEnhancedPromptResponse(raw: string): ParsedEnhancerResponse
         })
         .slice(0, MAX_CAPABILITY_SUGGESTIONS)
     : [];
-  return { enhancedText, addedClarifications: clarifications, assumptions, capabilitySuggestions };
+  const dedupedAssumptions = assumptions.filter(
+    (assumption, index) =>
+      assumptions.findIndex(
+        (candidate) =>
+          candidate.text.toLowerCase() === assumption.text.toLowerCase() &&
+          candidate.origin === assumption.origin,
+      ) === index,
+  );
+  return {
+    enhancedText,
+    addedClarifications: clarifications,
+    assumptions: dedupedAssumptions,
+    capabilitySuggestions,
+  };
 }
 
 /** Проверяет, что все protected mentions уцелели дословно. */

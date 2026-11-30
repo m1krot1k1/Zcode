@@ -119,6 +119,36 @@ describe("prompt-enhancer result contract", () => {
   });
 });
 
+describe("prompt-enhancer pipeline parsing", () => {
+  it("recovers a JSON object wrapped in prose instead of treating it as a prompt", () => {
+    const parsed = parseEnhancedPromptResponse(
+      'Here is the result:\n{"enhancedText":"Fix the parser {without losing} braces","addedClarifications":["Fix the parser"]}\nDone.',
+    );
+
+    expect(parsed.enhancedText).toBe("Fix the parser {without losing} braces");
+    expect(parsed.addedClarifications).toEqual(["Fix the parser"]);
+  });
+
+  it("strips a plain-text lead-in while keeping the prompt itself", () => {
+    const parsed = parseEnhancedPromptResponse(
+      "Here is the improved prompt:\nFix the parser and add a regression test.",
+    );
+
+    expect(parsed.enhancedText).toBe("Fix the parser and add a regression test.");
+  });
+
+  it("deduplicates repeated clarifications case-insensitively", () => {
+    const parsed = parseEnhancedPromptResponse(
+      JSON.stringify({
+        enhancedText: "Do the task",
+        addedClarifications: ["Add a test", "add a test", "Keep @src/app.ts"],
+      }),
+    );
+
+    expect(parsed.addedClarifications).toEqual(["Add a test", "Keep @src/app.ts"]);
+  });
+});
+
 describe("prompt-enhancer errors", () => {
   it("describes every code without echoing the user draft", () => {
     expect(describePromptEnhanceError("aborted")).toContain("cancelled");

@@ -422,3 +422,18 @@ export function applyEditorVoiceDictation(editor: LexicalEditor, text: string, f
 export function cancelEditorVoiceDictation(editor: LexicalEditor) {
   applyEditorVoiceDictation(editor, "", true);
 }
+
+/**
+ * Закрывает диапазон диктовки, не меняя уже вставленный текст.
+ *
+ * Вызывается при отправке сообщения: набранное остаётся в отправляемом тексте,
+ * но поздний `final` из потока больше не сможет переписать следующий черновик.
+ */
+export function finishEditorVoiceDictation(editor: LexicalEditor) {
+  editor.update(
+    () => {
+      voiceDictationRanges.delete(editor);
+    },
+    { tag: PROGRAMMATIC_UPDATE_TAG, discrete: true },
+  );
+}

@@ -27,6 +27,8 @@ export interface LexicalChatInputHandle {
   beginVoiceDictation: () => void;
   applyVoiceDictation: (text: string, final?: boolean) => void;
   cancelVoiceDictation: () => void;
+  /** Close the dictation range without changing the inserted text (used on send). */
+  finishVoiceDictation: () => void;
   appendFileMention: (
     label: string,
     value: string,

@@ -215,7 +215,10 @@ function parseRegistryPackages(raw: unknown): McpRegistryInstallOption[] {
       args,
       ...(Object.keys(env).length > 0 ? { env } : {}),
       ...(requiredEnv.length > 0 ? { requiredEnv } : {}),
-      requiresAuth: requiredEnv.some((item) => item.isSecret === true || item.required === true),
+      // Bug 原因: обязательная переменная окружения без секрета (WORKSPACE_ROOT,
+      // уровень логов) — это конфигурация, а не авторизация. Раньше карточка писала
+      // «требуется авторизация» и пользователь искал несуществующий ключ.
+      requiresAuth: requiredEnv.some((item) => registryItemNeedsCredential(item)),
     });
   }
   return options;
@@ -243,12 +246,31 @@ function parseRegistryRemotes(raw: unknown): McpRegistryInstallOption[] {
       url,
       transport: remoteType === "sse" ? "sse" : "http",
       ...(requiredHeaders.length > 0 ? { requiredHeaders } : {}),
-      requiresAuth: requiredHeaders.some(
-        (item) => item.isSecret === true || item.required === true,
-      ),
+      requiresAuth: requiredHeaders.some((item) => registryItemNeedsCredential(item)),
     });
   }
   return options;
+}
+
+const CREDENTIAL_ENV_NAME =
+  /(^|_)(API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|AUTH|CREDENTIALS?|ACCESS_KEY)($|_)/iu;
+const CREDENTIAL_HEADER_NAME =
+  /^(authorization|proxy-authorization|x-api-key|api-key|x-auth-token|x-access-token)$/iu;
+
+/**
+ * A registry requirement is authentication only when the registry marks it as a
+ * secret, or when a required field is itself a credential by its standard name.
+ * A required non-secret setting (workspace root, log level, transport flag) is
+ * configuration and must not turn into an "API key required" label.
+ */
+function registryItemNeedsCredential(item: {
+  readonly name: string;
+  readonly isSecret?: boolean;
+  readonly required?: boolean;
+}): boolean {
+  if (item.isSecret === true) return true;
+  if (item.required !== true) return false;
+  return CREDENTIAL_ENV_NAME.test(item.name) || CREDENTIAL_HEADER_NAME.test(item.name);
 }
 
 function parseRegistryEnv(raw: unknown): NonNullable<McpRegistryInstallOption["requiredEnv"]> {

@@ -268,18 +268,14 @@ export interface CodeIntelligenceService {
       model: string;
       /** Omitted/empty uses the currently saved token; the draft is never persisted. */
       apiKey?: string;
+      /** Reuse the connected chat provider's key for the same origin. */ useProviderCredentials?: boolean;
     },
   ): Promise<EmbeddingTestResult>;
 
   /** Managed local embedding runtime attached to this code index, when the Host supports it. */
   readonly localEmbeddings?: LocalEmbeddingPort;
-  /**
-   * Flat RPC surface for the managed Ollama runtime.
-   *
-   * `ProxyChannel` maps only top-level function properties; a nested
-   * `localEmbeddings.getStatus` turns into a function in the renderer. This function-typed
-   * property avoids growing the contract method surface while staying callable over RPC.
-   */
+  /** Flat RPC surface for the managed Ollama runtime: `ProxyChannel` maps top-level
+   * function properties, and this shape stays callable without growing the contract. */
   readonly localRuntime?: (request: LocalRuntimeRequest) => Promise<LocalRuntimeResult>;
 
   /** Set/clear an embedding provider without returning or persisting API-key material in the index. */
@@ -290,6 +286,7 @@ export interface CodeIntelligenceService {
       model?: string | null;
       /** Empty/omitted preserves a saved key; null removes it. */
       apiKey?: string | null;
+      /** Copy the connected provider's key for this origin into the workspace credentials. */ useProviderCredentials?: boolean;
     },
   ): Promise<CodeIndexStatus>;
 

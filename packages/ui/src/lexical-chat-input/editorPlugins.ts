@@ -10,6 +10,7 @@ import {
   applyEditorVoiceDictation,
   beginEditorVoiceDictation,
   cancelEditorVoiceDictation,
+  finishEditorVoiceDictation,
   getEditorMarkdown,
   replaceEditorStateJson,
   replaceEditorText,
@@ -155,6 +156,7 @@ export function EditorApiPlugin({
       applyVoiceDictation: (text: string, final = false) =>
         applyEditorVoiceDictation(editor, text, final),
       cancelVoiceDictation: () => cancelEditorVoiceDictation(editor),
+      finishVoiceDictation: () => finishEditorVoiceDictation(editor),
       appendFileMention: (
         label: string,
         value: string,

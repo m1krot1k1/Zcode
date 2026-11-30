@@ -21,6 +21,14 @@ annotation, and cloud speech providers.
 - A microphone button sits in the empty-state start composer and in the ordinary conversation Composer
   toolbar. It is always visible on Desktop — macOS, Windows and Linux behave identically — and it starts
   and stops one dictation for the focused Composer only.
+- While dictating, the in-window overlay is a dark pill that mirrors Hex's Dot scope: a field of dots lit
+  by the live microphone level, warm while recording, cool while the final transcript is being produced,
+  and coral on failure. The plate, dot pitch, rounded shape, and dim rim follow Hex's HUD palette; the
+  overlay never becomes an OS-level floating window and stays inside the ZCode window.
+- Sending the message ends the dictation. The Host stops the capture, releases the microphone, keeps the
+  text that was already inserted into the draft (the message being sent is exactly what the user sees),
+  and ignores any late `final`/`partial` event from that stream so it can never mutate the next draft.
+  Sending with an active dictation must never keep the microphone open.
 - The button is inactive until the pre-setup is done: it is rendered muted, marked `aria-disabled`, and a
   press opens the pre-setup dialog instead of starting a capture. The in-app shortcut behaves the same.
 - While dictating, an in-window overlay appears above the Composer: level meter, elapsed time, selected
@@ -221,3 +229,17 @@ model picker remains only for the "no installed model" flow.
 - Not verified here: the Windows engine build, real-microphone TCC approval on a clean machine, and a
   global hold shortcut. The current shortcut is in-app (hold ⌘⇧Space, tap twice to keep recording);
   a global toggle is a deliberate follow-up rather than a hidden partial path.
+
+## 2026-11-30 verification
+
+- macOS arm64: the missing `packages/desktop/bundled-voice/darwin-arm64/hex-service` was the whole
+  `binary-missing` cause in this checkout. `node scripts/hex-service/prepare-hex-service.mjs` built the
+  pinned Hex 3.4.0 engine after installing `cmake`; the artifact is signed ad hoc for local dev, writes
+  its manifest, and starts with `{"type":"ready","url":…,"token":…,"apiVersion":"2"}`. The file is
+  git-ignored, so release builds still produce it through `prepare:hex-service` /
+  `ZCODE_HEX_SERVICE_BINARY`.
+- The overlay now uses Hex's Dot scope palette and geometry (43×9 dots at 3 px pitch on a near-black
+  pill, warm → cool → coral, 11% rim) instead of five generic bars.
+- Sending a message calls `finishForSend()`: the capture stops, the inserted text stays in the sent
+  message, the Lexical range closes without erasing text, and late `final`/`partial` events from that
+  stream are dropped. Covered by `voiceDictationController.test.ts`.

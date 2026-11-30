@@ -159,6 +159,11 @@ class VoiceDictationController {
   private lastLevelUpdate = 0;
   private finalizeTimer: ReturnType<typeof setTimeout> | null = null;
   private startToken = 0;
+  /**
+   * Set when a submit ends the dictation: the message is already sent, so the
+   * stream's late partial/final text must not touch the draft that comes next.
+   */
+  private discardEvents = false;
 
   configure(port: VoiceDictationPort | null): void {
     if (this.port === port) return;
@@ -307,6 +312,7 @@ class VoiceDictationController {
     const port = this.port;
     if (!port || (state.status !== "idle" && state.status !== "error")) return;
     const startToken = (this.startToken += 1);
+    this.discardEvents = false;
     if (state.models.length === 0 || !state.modelId || !state.available) {
       await this.refresh(true);
       if (startToken !== this.startToken) return;
@@ -454,6 +460,25 @@ class VoiceDictationController {
     this.clearFinalizeTimer();
   }
 
+  /**
+   * Завершает диктовку при отправке сообщения.
+   *
+   * Причина: отправка очищает composer, а поздний `final` продолжал писать в уже
+   * отправленный/следующий черновик, и микрофон оставался открытым. Здесь текст,
+   * который пользователь видит в сообщении, сохраняется, диапазон закрывается без
+   * стирания, захват останавливается, а события старого потока отбрасываются.
+   */
+  finishForSend(): void {
+    if (state.status === "idle") return;
+    this.startToken += 1;
+    this.discardEvents = true;
+    getActiveLexicalChatInput()?.finishVoiceDictation();
+    this.stopCapture();
+    this.clearFinalizeTimer();
+    setState({ status: "idle", stable: "", tentative: "", mode: null, level: 0 });
+    void this.port?.cancel().catch(() => undefined);
+  }
+
   private stopCapture(): void {
     if (this.processor) {
       this.processor.onaudioprocess = null;
@@ -488,6 +513,7 @@ class VoiceDictationController {
   }
 
   private handleEvent(event: import("@zcode/shared").VoiceDictationEvent): void {
+    if (this.discardEvents) return;
     if (event.type === "partial") {
       setState({ stable: event.stable, tentative: event.tentative });
       const input = getActiveLexicalChatInput();

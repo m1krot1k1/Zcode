@@ -187,13 +187,22 @@ export async function writeServerEnabledToFile(
   await writeTextAtomic(filePath, `${JSON.stringify(next, null, 2)}\n`);
 }
 
+export async function writeDirectoryServersToFile(
+  descriptor: DirectoryMcpDescriptor,
+  scope: Exclude<McpScope, "common">,
+  servers: Record<string, Record<string, unknown>>,
+  workspacePath?: string,
+): Promise<void> {
+  const filePath = buildDirectoryConfigPath(descriptor, scope, workspacePath);
+  const current = (await readJsonObject(filePath)) ?? {};
+  const next = writeServerMapToJson(current, descriptor.configKeyName, servers);
+  await writeTextAtomic(filePath, `${JSON.stringify(next, null, 2)}\n`);
+}
+
 export async function writeZCodeServersToFile(
   scope: Exclude<McpScope, "common">,
   servers: Record<string, Record<string, unknown>>,
   workspacePath?: string,
 ): Promise<void> {
-  const filePath = buildDirectoryConfigPath(ZCODE_MCP_DESCRIPTOR, scope, workspacePath);
-  const current = (await readJsonObject(filePath)) ?? {};
-  const next = writeServerMapToJson(current, ZCODE_MCP_DESCRIPTOR.configKeyName, servers);
-  await writeTextAtomic(filePath, `${JSON.stringify(next, null, 2)}\n`);
+  await writeDirectoryServersToFile(ZCODE_MCP_DESCRIPTOR, scope, servers, workspacePath);
 }

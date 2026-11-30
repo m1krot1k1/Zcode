@@ -22,6 +22,79 @@ import type {
 
 const LOCAL_ENDPOINT = "http://127.0.0.1:11434/api/embed";
 const OPENAI_ENDPOINT = "https://openrouter.ai/api/v1/embeddings";
+/**
+ * OpenCode endpoints publish embedding models in their public catalogs
+ * (`type: "embedding"`): Go carries qwen3-embedding-8b, Zen carries the
+ * text-embedding family. A user with a connected OpenCode provider can reuse
+ * that provider's key for the same origin instead of pasting it again.
+ */
+const OPENCODE_GO_ENDPOINT = "https://opencode.ai/inference/go/openai/v1";
+const OPENCODE_ZEN_ENDPOINT = "https://opencode.ai/inference/openai/v1";
+
+type EmbeddingPreset = "ollama" | "opencode-go" | "opencode-zen" | "openrouter" | "custom";
+
+const EMBEDDING_PRESETS: readonly EmbeddingPreset[] = [
+  "ollama",
+  "opencode-go",
+  "opencode-zen",
+  "openrouter",
+  "custom",
+] as const;
+
+function presetFor(provider: EmbeddingProvider, endpoint: string): EmbeddingPreset {
+  if (provider === "ollama") return "ollama";
+  if (endpoint === OPENCODE_GO_ENDPOINT) return "opencode-go";
+  if (endpoint === OPENCODE_ZEN_ENDPOINT) return "opencode-zen";
+  if (endpoint === OPENAI_ENDPOINT) return "openrouter";
+  return "custom";
+}
+
+/**
+ * Endpoint/model per preset. OpenCode presets point at the public embedding
+ * catalog and ask the Host to reuse the connected provider's key.
+ */
+export function embeddingPresetChoice(
+  preset: EmbeddingPreset,
+  recommendedLocalModel = "nomic-embed-text",
+): {
+  provider: EmbeddingProvider;
+  endpoint: string;
+  model: string;
+  useProviderCredentials: boolean;
+} | null {
+  switch (preset) {
+    case "ollama":
+      return {
+        provider: "ollama",
+        endpoint: LOCAL_ENDPOINT,
+        model: recommendedLocalModel,
+        useProviderCredentials: false,
+      };
+    case "opencode-go":
+      return {
+        provider: "openai-compatible",
+        endpoint: OPENCODE_GO_ENDPOINT,
+        model: "qwen3-embedding-8b",
+        useProviderCredentials: true,
+      };
+    case "opencode-zen":
+      return {
+        provider: "openai-compatible",
+        endpoint: OPENCODE_ZEN_ENDPOINT,
+        model: "text-embedding-3-small",
+        useProviderCredentials: true,
+      };
+    case "openrouter":
+      return {
+        provider: "openai-compatible",
+        endpoint: OPENAI_ENDPOINT,
+        model: "openai/text-embedding-3-small",
+        useProviderCredentials: false,
+      };
+    case "custom":
+      return null;
+  }
+}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
@@ -52,6 +125,7 @@ export function EmbeddingProviderSettings({
   const [model, setModel] = useState("");
   const [provider, setProvider] = useState<EmbeddingProvider>("ollama");
   const [apiKey, setApiKey] = useState("");
+  const [useProviderCredentials, setUseProviderCredentials] = useState(false);
   const [busy, setBusy] = useState<"test" | "save" | "clear-token" | "clear" | null>(null);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [localStatus, setLocalStatus] = useState<LocalEmbeddingRuntimeStatus | null>(null);
@@ -80,6 +154,7 @@ export function EmbeddingProviderSettings({
         setEndpoint(next.embedding.endpoint ?? "");
         setModel(next.embedding.model ?? "");
         setProvider(next.embedding.provider ?? "ollama");
+        setUseProviderCredentials(false);
       })
       .catch(() => {
         if (!cancelled) setMessage({ text: copy("settings.embedding.statusFailed"), ok: false });
@@ -134,6 +209,7 @@ export function EmbeddingProviderSettings({
         endpoint: endpoint.trim(),
         model: model.trim(),
         ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+        ...(useProviderCredentials && !apiKey.trim() ? { useProviderCredentials: true } : {}),
       });
       setMessage({
         ok: result.ok,
@@ -165,8 +241,10 @@ export function EmbeddingProviderSettings({
         endpoint: endpoint.trim(),
         model: model.trim(),
         ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+        ...(useProviderCredentials && !apiKey.trim() ? { useProviderCredentials: true } : {}),
       });
       setApiKey("");
+      setUseProviderCredentials(false);
       await updateStatus();
       setMessage({ text: copy("settings.embedding.saved"), ok: true });
     } catch {
@@ -206,6 +284,7 @@ export function EmbeddingProviderSettings({
       setModel("");
       setProvider("ollama");
       setApiKey("");
+      setUseProviderCredentials(false);
       await updateStatus();
       setMessage({ text: copy("settings.embedding.cleared"), ok: true });
     } catch {
@@ -316,6 +395,15 @@ export function EmbeddingProviderSettings({
 
   const configured = status?.embedding.configured === true;
   const statusLabel = copy(`settings.embedding.phase.${status?.embedding.phase ?? "pending"}`);
+  const preset = presetFor(provider, endpoint);
+  const applyPreset = (value: EmbeddingPreset) => {
+    const choice = embeddingPresetChoice(value, localStatus?.recommended.model);
+    if (!choice) return;
+    setProvider(choice.provider);
+    setEndpoint(choice.endpoint);
+    setModel(choice.model);
+    setUseProviderCredentials(choice.useProviderCredentials);
+  };
   const recommendedModel = localStatus?.recommended.model;
   const downloadFor = (modelId: string): LocalEmbeddingDownload | undefined =>
     localStatus?.downloads?.find((download) => download.model === modelId);
@@ -471,6 +559,31 @@ export function EmbeddingProviderSettings({
         </p>
       ) : null}
       <form className="space-y-3" onSubmit={(event) => void save(event)}>
+        <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
+          <Select
+            value={preset}
+            onValueChange={(value) => applyPreset(value as EmbeddingPreset)}
+            disabled={busy !== null}
+          >
+            <SelectTrigger
+              aria-label={copy("settings.embedding.preset")}
+              data-testid="agent-workbench-embedding-preset"
+              className="h-9 min-w-0"
+            >
+              <SelectValue className="min-w-0 truncate" />
+            </SelectTrigger>
+            <SelectContent>
+              {EMBEDDING_PRESETS.map((item) => (
+                <SelectItem key={item} value={item}>
+                  {copy(`settings.embedding.preset.${item}`)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="self-center text-ui-xs text-muted-foreground">
+            {copy("settings.embedding.presetHint")}
+          </p>
+        </div>
         <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)]">
           <Select
             value={provider}
@@ -534,6 +647,19 @@ export function EmbeddingProviderSettings({
             disabled={busy !== null}
           />
         </div>
+        {provider === "openai-compatible" ? (
+          <label className="flex items-center gap-2 text-ui-xs text-muted-foreground">
+            <input
+              type="checkbox"
+              className="size-3.5 accent-primary"
+              checked={useProviderCredentials}
+              onChange={(event) => setUseProviderCredentials(event.target.checked)}
+              disabled={busy !== null || apiKey.trim().length > 0}
+              data-testid="agent-workbench-embedding-use-provider-key"
+            />
+            {copy("settings.embedding.useProviderCredentials")}
+          </label>
+        ) : null}
         <p className="text-ui-xs text-muted-foreground">{copy("settings.embedding.privacy")}</p>
         <div className="flex flex-wrap items-center gap-2">
           <Button

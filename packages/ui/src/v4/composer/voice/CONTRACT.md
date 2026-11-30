@@ -11,9 +11,10 @@ Renderer-side voice dictation.
 - The platform port is `IPlatformService.voiceDictation` (desktop only). Web and
   remote surfaces do not render the entry.
 - Live text is written through the existing Lexical editor handle
-  (`beginVoiceDictation` / `applyVoiceDictation` / `cancelVoiceDictation`);
-  stable text is never revised, the tentative tail is replaced, and cancel
-  removes only the range inserted by this dictation.
+  (`beginVoiceDictation` / `applyVoiceDictation` / `cancelVoiceDictation` /
+  `finishVoiceDictation`); stable text is never revised, the tentative tail is
+  replaced, cancel removes only the range inserted by this dictation, and send
+  closes the range without erasing the text that is being submitted.
 - The in-app shortcut is hold-to-talk plus tap-twice-to-keep-listening. A global
   shortcut is out of scope for this module.
 

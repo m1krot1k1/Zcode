@@ -177,6 +177,34 @@ export function createFeatureServices(args: BuildContext & CoreServices & Provid
   const codeIntelligenceService = createCodeIntelligenceService({
     indexRootDir: codeIntelligenceRootDir,
     credentialService,
+    // Пользователь может переиспользовать ключ уже подключённого chat-провайдера
+    // для embeddings на том же origin (например OpenCode Go). Ключ резолвится здесь,
+    // в Host, и никогда не уходит в renderer.
+    resolveProviderApiKeyForEndpoint: async (endpoint) => {
+      let target: URL;
+      try {
+        target = new URL(endpoint);
+      } catch {
+        return undefined;
+      }
+      const view = await providerRuntime.providerSettings.getView().catch(() => null);
+      for (const provider of view?.providers ?? []) {
+        const config = provider.effectiveConfig as {
+          access?: { type?: string; apiKey?: string | null };
+          api?: { baseUrl?: string };
+        };
+        if (config.access?.type !== "api-key") continue;
+        const apiKey = config.access.apiKey?.trim();
+        const baseUrl = config.api?.baseUrl;
+        if (!apiKey || !baseUrl) continue;
+        try {
+          if (new URL(baseUrl).origin === target.origin) return apiKey;
+        } catch {
+          // A malformed personal baseUrl must not block the other providers.
+        }
+      }
+      return undefined;
+    },
   });
   const uncensoredSettingsStore = createUncensoredSettingsStore({
     indexRootDir: codeIntelligenceRootDir,

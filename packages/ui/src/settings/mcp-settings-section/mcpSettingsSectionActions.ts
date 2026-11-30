@@ -25,11 +25,7 @@ import { formToConfig, type FormState, type McpEditorMode } from "@/settings/mcp
 import { buildMcpProjectApprovalPreview } from "@/settings/mcpProjectApprovalPreview.js";
 import type { PluginMcpServerItem } from "@/settings/pluginManagedResourceGroups.js";
 import type { ConfigWorkspaceTarget } from "@/workspace-config-catalog/index.js";
-import {
-  DEFAULT_MCP_SOURCE,
-  addCommunityMcpPresetToScope,
-  registryServerName,
-} from "./mcpSettingsPresets.js";
+import { DEFAULT_MCP_SOURCE, registryServerName } from "./mcpSettingsPresets.js";
 import type { RequestMcpServerStatusListOptions } from "./useMcpSettingsStatusRefresh.js";
 
 interface McpSettingsActionsStore {
@@ -54,7 +50,6 @@ interface McpSettingsActionsStore {
     authorityKey?: string,
   ) => Promise<boolean>;
   getEnabledMcpServersForZCode: (provider: string) => ZCodeAgentMcpServer[];
-  listSavedServers: () => readonly ZCodeMcpServer[];
   toggleServer: (id: string, enabled: boolean) => Promise<void>;
   updateScopedMcpServer: (
     source: McpSource,
@@ -77,7 +72,6 @@ export interface CreateMcpSettingsActionsInput {
   confirmDialog: ReturnType<typeof useConfirmDialog>;
   editingServer: ZCodeMcpServer | null;
   formScopeKey: string;
-  installingPresetIdsRef: { current: Set<string> };
   intl: ReturnType<typeof useZCodeIntl>["intl"];
   mcpSyncService: IMcpSyncService;
   onFormScopeKeyChange?: (scopeKey: string | null) => void;
@@ -87,7 +81,6 @@ export interface CreateMcpSettingsActionsInput {
   setEditingServer: (server: ZCodeMcpServer | null) => void;
   setEditorMode: (mode: McpEditorMode) => void;
   setFormScopeKey: (scopeKey: string) => void;
-  setInstallingPresetIds: (ids: Set<string>) => void;
   setPresetDraft: (server: ZCodeMcpServer | null) => void;
   setShowForm: (open: boolean) => void;
   store: McpSettingsActionsStore;
@@ -101,7 +94,6 @@ export function createMcpSettingsActions({
   confirmDialog,
   editingServer,
   formScopeKey,
-  installingPresetIdsRef,
   intl,
   mcpSyncService,
   onFormScopeKeyChange,
@@ -111,7 +103,6 @@ export function createMcpSettingsActions({
   setEditingServer,
   setEditorMode,
   setFormScopeKey,
-  setInstallingPresetIds,
   setPresetDraft,
   setShowForm,
   store,
@@ -122,7 +113,6 @@ export function createMcpSettingsActions({
     connectMcpServer,
     ensureLoadedForWorkspace,
     getEnabledMcpServersForZCode,
-    listSavedServers,
     toggleServer,
     updateScopedMcpServer,
     updateServerStatus,
@@ -254,50 +244,6 @@ export function createMcpSettingsActions({
     setShowForm(true);
   }
 
-  async function handleInstallPreset(preset: CommunityMcpPreset) {
-    if (installingPresetIdsRef.current.has(preset.id)) return;
-    installingPresetIdsRef.current.add(preset.id);
-    setInstallingPresetIds(new Set(installingPresetIdsRef.current));
-    try {
-      const outcome = await addCommunityMcpPresetToScope({
-        addServer: (name, config, projectPath) =>
-          addScopedMcpServer(DEFAULT_MCP_SOURCE, name, config, projectPath),
-        listSavedServers,
-        loadCurrentScope: () =>
-          activeWorkspacePath
-            ? ensureLoadedForWorkspace(
-                activeWorkspacePath,
-                mcpSyncService,
-                activeWorkspaceIdentity,
-                cacheAuthorityKey,
-              )
-            : Promise.resolve(false),
-        preset,
-        scopeKey: parentScopeKey,
-        workspacePath: activeWorkspacePath ?? undefined,
-      });
-      if (outcome === "unavailable") {
-        toast(intl.formatMessage({ id: "settings.mcp.communityPresets.addFailed" }));
-      } else if (outcome === "added") {
-        toast(
-          intl.formatMessage(
-            { id: "settings.mcp.communityPresets.addedToast" },
-            { name: preset.name },
-          ),
-        );
-      }
-    } catch (error) {
-      logger.warn("[mcp] Failed to add bundled MCP preset", {
-        presetId: preset.id,
-        errorName: error instanceof Error ? error.name : "unknown",
-      });
-      toast(intl.formatMessage({ id: "settings.mcp.communityPresets.addFailed" }));
-    } finally {
-      installingPresetIdsRef.current.delete(preset.id);
-      setInstallingPresetIds(new Set(installingPresetIdsRef.current));
-    }
-  }
-
   async function handleConnectProjectServer(server: ZCodeMcpServer) {
     if (!activeWorkspacePath) {
       return;
@@ -415,7 +361,6 @@ export function createMcpSettingsActions({
     handleCreate,
     handleCreateFromPreset,
     handleConfigureRegistryEntry,
-    handleInstallPreset,
     handleConnectProjectServer,
     handleOpenAuthorization,
     handleOpenPluginAuthorization,

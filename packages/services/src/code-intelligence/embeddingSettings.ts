@@ -29,6 +29,7 @@ type SetEmbeddingConfigParams = {
   endpoint?: string | null;
   model?: string | null;
   apiKey?: string | null;
+  useProviderCredentials?: boolean;
 };
 
 export function embeddingCredentialKey(workspaceKey: string): string {

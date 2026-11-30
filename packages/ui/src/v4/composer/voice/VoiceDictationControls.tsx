@@ -19,6 +19,7 @@ import { cn } from "@/components/lib/utils.js";
 import { useVoiceDictation, type VoiceDictationApi } from "./useVoiceDictation.js";
 import { describeVoiceError } from "./voiceErrorMessages.js";
 import { formatShortcut } from "./shortcut.js";
+import { VoiceDotScope } from "./VoiceDotScope.js";
 
 function formatBytes(value: number | null): string {
   if (!value || value <= 0) return "";
@@ -296,37 +297,36 @@ function VoiceDictationOverlayImpl() {
       : state.mode === "rolling"
         ? intl.formatMessage({ id: "chat.voice.rollingHint" })
         : null;
-  const bars = [0.35, 0.6, 0.9, 0.55, 0.4];
+  const dotStage =
+    state.status === "error"
+      ? "failed"
+      : state.status === "stopping"
+        ? "processing"
+        : listening
+          ? "recording"
+          : "idle";
   if (typeof document === "undefined") return null;
   return createPortal(
     <>
       <div
-        className="pointer-events-auto fixed left-1/2 top-4 z-50 flex w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 items-center gap-3 rounded-lg border border-border bg-surface-raised px-3 py-2 shadow-lg [app-region:no-drag]"
+        className="pointer-events-auto fixed left-1/2 top-3 z-50 flex w-fit max-w-[min(620px,calc(100vw-2rem))] -translate-x-1/2 items-center gap-3 rounded-full border border-white/10 bg-neutral-950/95 px-4 py-2 text-neutral-100 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.75)] backdrop-blur-md [app-region:no-drag]"
         data-testid="voice-dictation-overlay"
         data-state={state.status}
       >
         {isSettingsTabActive ? null : (
-          <div className="flex shrink-0 items-center gap-3" data-testid="voice-dictation-activity">
+          <div className="flex shrink-0 items-center gap-2" data-testid="voice-dictation-activity">
             <span
               className={cn(
-                "size-2 shrink-0 rounded-full",
-                listening ? "animate-pulse bg-[var(--color-danger)]" : "bg-foreground-subtle",
+                "size-1.5 shrink-0 rounded-full",
+                listening ? "animate-pulse bg-[#ff614f]" : "bg-white/30",
               )}
               aria-hidden
             />
-            <div className="flex min-w-[96px] items-center gap-0.5" aria-hidden>
-              {bars.map((base, index) => (
-                <span
-                  key={index}
-                  className="w-1 rounded-full bg-current text-foreground-subtle transition-[height]"
-                  style={{ height: `${Math.max(3, Math.round(base * state.level * 18))}px` }}
-                />
-              ))}
-            </div>
+            <VoiceDotScope stage={dotStage} level={state.level} />
           </div>
         )}
         <div className="min-w-0 flex-1">
-          <div className="truncate text-ui-base text-foreground">
+          <div className="truncate text-ui-base text-neutral-100">
             {state.status === "error"
               ? describeVoiceError(intl, state.error)
               : listening
@@ -335,12 +335,12 @@ function VoiceDictationOverlayImpl() {
                   ? intl.formatMessage({ id: "chat.voice.start" })
                   : intl.formatMessage({ id: "chat.voice.stop" })}
           </div>
-          <div className="truncate text-ui-xs text-foreground-subtle">
+          <div className="truncate text-ui-xs text-neutral-400">
             {model?.name ?? state.modelId}
             {hint ? ` · ${hint}` : ""}
           </div>
         </div>
-        <span className="text-ui-xs tabular-nums text-foreground-subtle">
+        <span className="text-ui-xs tabular-nums text-neutral-400">
           {Math.floor(elapsed / 1000)}s
         </span>
         <ControlHintTooltip title={intl.formatMessage({ id: "chat.voice.openSettings" })}>
@@ -348,6 +348,7 @@ function VoiceDictationOverlayImpl() {
             type="button"
             variant="ghost"
             size="icon-sm"
+            className="text-neutral-300 hover:bg-white/10 hover:text-neutral-100"
             aria-label={intl.formatMessage({ id: "chat.voice.openSettings" })}
             onClick={openVoiceSettings}
           >
@@ -356,10 +357,21 @@ function VoiceDictationOverlayImpl() {
         </ControlHintTooltip>
         {listening || state.status === "starting" || state.status === "stopping" ? (
           <>
-            <Button type="button" size="sm" variant="outline" onClick={() => void api.cancel()}>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="text-neutral-300 hover:bg-white/10 hover:text-neutral-100"
+              onClick={() => void api.cancel()}
+            >
               {intl.formatMessage({ id: "chat.voice.cancel" })}
             </Button>
-            <Button type="button" size="sm" onClick={() => void api.stop()}>
+            <Button
+              type="button"
+              size="sm"
+              className="bg-neutral-100 text-neutral-950 hover:bg-white"
+              onClick={() => void api.stop()}
+            >
               {intl.formatMessage({ id: "chat.voice.stop" })}
             </Button>
           </>

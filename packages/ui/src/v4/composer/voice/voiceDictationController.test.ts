@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { VoiceDictationPort, VoiceSpeechModel } from "@zcode/shared";
+import type { VoiceDictationEvent, VoiceDictationPort, VoiceSpeechModel } from "@zcode/shared";
+import { setActiveLexicalChatInput } from "@/lexical-chat-input/contract.js";
 import {
   getVoiceDictationController,
   getVoiceDictationState,
@@ -37,7 +38,52 @@ function createPort(): VoiceDictationPort {
 
 beforeEach(() => {
   window.localStorage.clear();
+  setActiveLexicalChatInput(null);
 });
+
+function installCaptureStubs(): void {
+  Object.defineProperty(navigator, "mediaDevices", {
+    configurable: true,
+    value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [] })) },
+  });
+  class FakeAudioContext {
+    sampleRate = 48_000;
+    destination = {};
+    async resume() {}
+    async close() {}
+    createMediaStreamSource() {
+      return { connect: () => undefined, disconnect: () => undefined };
+    }
+    createScriptProcessor() {
+      return {
+        onaudioprocess: null,
+        connect: () => undefined,
+        disconnect: () => undefined,
+      };
+    }
+  }
+  vi.stubGlobal("AudioContext", FakeAudioContext);
+}
+
+function createVoiceInput() {
+  const calls = { begin: 0, apply: [] as string[], cancel: 0, finish: 0 };
+  const handle = {
+    beginVoiceDictation: () => {
+      calls.begin += 1;
+    },
+    applyVoiceDictation: (text: string) => {
+      calls.apply.push(text);
+    },
+    cancelVoiceDictation: () => {
+      calls.cancel += 1;
+    },
+    finishVoiceDictation: () => {
+      calls.finish += 1;
+    },
+  };
+  setActiveLexicalChatInput(handle as never);
+  return calls;
+}
 
 describe("voice dictation pre-setup", () => {
   it("does not treat an auto-selected model as a finished setup", async () => {
@@ -135,5 +181,35 @@ describe("voice dictation pre-setup", () => {
     expect(notifications).toBe(2);
 
     unsubscribe();
+  });
+
+  it("ends the dictation on send, keeps the text, and drops the late final", async () => {
+    installCaptureStubs();
+    const port = createPort();
+    let emit: (event: VoiceDictationEvent) => void = () => undefined;
+    port.onEvent = vi.fn((listener: (event: VoiceDictationEvent) => void) => {
+      emit = listener;
+      return () => undefined;
+    });
+    const controller = getVoiceDictationController();
+    controller.configure(port);
+    await controller.refresh(true);
+    controller.selectModel(installedModel.id);
+    const calls = createVoiceInput();
+
+    await controller.start();
+    expect(getVoiceDictationState().status).toBe("listening");
+
+    controller.finishForSend();
+
+    expect(port.cancel).toHaveBeenCalledTimes(1);
+    expect(calls.finish).toBe(1);
+    // The inserted text stays in the message being sent: no rewrite to an empty string.
+    expect(calls.apply).not.toContain("");
+    expect(getVoiceDictationState().status).toBe("idle");
+
+    emit({ type: "final", text: "late tail" });
+    expect(calls.apply).toEqual([]);
+    setActiveLexicalChatInput(null);
   });
 });

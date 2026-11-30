@@ -15,6 +15,7 @@ import type {
   ZCodeMcpServerStatusSnapshot,
   ZCodeMcpServer,
   ZCodeMcpConnectResult,
+  SettingsDirectoryLocation,
 } from "@zcode/shared";
 import type { IMcpSyncService } from "@zcode/services";
 import { convertToZCodeAgentMcpServer } from "@zcode/shared";
@@ -111,7 +112,12 @@ interface McpStoreState {
     config: McpServerConfig,
     projectPath?: string,
   ) => Promise<void>;
-  deleteScopedMcpServer: (source: McpSource, name: string, projectPath?: string) => void;
+  deleteScopedMcpServer: (
+    source: McpSource,
+    name: string,
+    projectPath?: string,
+    location?: SettingsDirectoryLocation,
+  ) => void;
   addZCodeAgentMcpServer: (name: string, config: McpServerConfig, projectPath?: string) => void;
   updateZCodeAgentMcpServer: (name: string, config: McpServerConfig, projectPath?: string) => void;
   deleteZCodeAgentMcpServer: (name: string, projectPath?: string) => void;
@@ -254,6 +260,7 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
       name: string;
       config?: McpServerConfig;
       projectPath?: string;
+      location?: SettingsDirectoryLocation;
     },
   ): Promise<void> {
     if (source === "mcp") {
@@ -448,7 +455,7 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
       });
       updateNativeServer(targetSource, name, config, projectPath);
     },
-    deleteScopedMcpServer: (source, name, projectPath) => {
+    deleteScopedMcpServer: (source, name, projectPath, location) => {
       invalidateStatusListRequests();
       const targetSource: CliMcpSource = source === "mcp" ? "zcodeagentmcp" : source;
       persistScopedChange(targetSource, {
@@ -456,6 +463,7 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
         source: targetSource,
         name,
         projectPath,
+        ...(location ? { location } : {}),
       });
       set(
         commitState({

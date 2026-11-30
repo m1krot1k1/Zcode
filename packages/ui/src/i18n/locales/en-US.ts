@@ -6587,6 +6587,15 @@ const enUS: Record<string, string> = {
   "settings.embedding.provider": "Embedding provider",
   "settings.embedding.ollama": "Local · Ollama",
   "settings.embedding.openaiCompatible": "OpenAI-compatible API",
+  "settings.embedding.preset": "Preset",
+  "settings.embedding.preset.ollama": "Local · Ollama",
+  "settings.embedding.preset.opencode-go": "OpenCode Go",
+  "settings.embedding.preset.opencode-zen": "OpenCode Zen",
+  "settings.embedding.preset.openrouter": "OpenRouter",
+  "settings.embedding.preset.custom": "Custom",
+  "settings.embedding.presetHint":
+    "A preset fills the endpoint and model. OpenCode presets reuse the key of the provider you already connected.",
+  "settings.embedding.useProviderCredentials": "Use the connected provider's key for this endpoint",
   "settings.embedding.endpoint": "Embedding endpoint",
   "settings.embedding.model": "Embedding model",
   "settings.embedding.apiKey": "Optional API token",
@@ -8947,6 +8956,10 @@ const enUS: Record<string, string> = {
   "cuaPermission.status.granted": "Granted",
   "cuaPermission.status.missing": "Missing",
   "cuaPermission.status.unknown": "Unknown",
+  "cuaPermission.status.helperUnavailable": "The Helper permission state is unavailable",
+  "cuaPermission.status.helperUnavailableDescription":
+    "The permission state could not be read. This build may not include the Computer Use Helper; install it and check again.",
+  "cuaPermission.status.retry": "Check again",
   "cuaPermission.status.stale": "Authorization needs verification",
   "cuaPermission.status.verifying": "Granted, verifying",
   "cuaPermission.probeVerifyingHint":
@@ -9058,7 +9071,8 @@ const enUS: Record<string, string> = {
   "chat.voice.failed": "Voice input failed. Open Voice settings and retry.",
   "chat.voice.openSettings": "Open voice settings",
   "chat.voice.hint": "Hold {shortcut} or tap twice",
-  "chat.voice.setupRequired": "Set up voice input first: pick a language and download a speech model.",
+  "chat.voice.setupRequired":
+    "Set up voice input first: pick a language and download a speech model.",
   "chat.voice.setupDone": "Voice input is set up",
   "settings.modelProvider.apiFormat.autoHint":
     "Detected automatically when the connection is saved. You can override it.",
@@ -9084,11 +9098,11 @@ const enUS: Record<string, string> = {
   "chat.uncensoredTakeover.status.refused": "Refused",
   "chat.uncensoredTakeover.status.error": "Failed",
   "chat.uncensoredTakeover.status.no-enabled-models": "No enabled models",
-  "chat.uncensoredTakeover.noEnabledModels":
-    "Enable at least one fallback model in settings.",
+  "chat.uncensoredTakeover.noEnabledModels": "Enable at least one fallback model in settings.",
   "settings.uncensored.navigationLabel": "Uncensored providers",
   "settings.uncensored.title": "Uncensored providers",
-  "settings.uncensored.description": "Add providers manually: URL, key and models. Provider and model order is the fallback order.",
+  "settings.uncensored.description":
+    "Add providers manually: URL, key and models. Provider and model order is the fallback order.",
   "settings.uncensored.addProvider": "Add provider",
   "settings.uncensored.empty": "No providers added.",
   "settings.uncensored.providerName": "Provider name",

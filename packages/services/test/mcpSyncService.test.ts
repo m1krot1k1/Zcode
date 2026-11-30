@@ -125,7 +125,12 @@ describe("mcp sync service", () => {
                       transport: { type: "stdio" },
                       runtimeArguments: [{ type: "positional", value: "-y" }],
                       environmentVariables: [
-                        { name: "MCP_API_KEY", description: "token", isRequired: true, isSecret: true },
+                        {
+                          name: "MCP_API_KEY",
+                          description: "token",
+                          isRequired: true,
+                          isSecret: true,
+                        },
                       ],
                     },
                   ],
@@ -193,6 +198,71 @@ describe("mcp sync service", () => {
       entries: [],
     });
     expect(fetchOfficialMcpRegistry).not.toHaveBeenCalled();
+  });
+
+  it("does not mark a registry option as authentication-only for a plain required env var", async () => {
+    const service = createMcpSyncService({
+      fetchOfficialMcpRegistry: async () =>
+        new Response(
+          JSON.stringify({
+            servers: [
+              {
+                server: {
+                  name: "io.github.example/path-tools",
+                  version: "1.0.0",
+                  packages: [
+                    {
+                      registryType: "npm",
+                      identifier: "@example/path-tools",
+                      version: "1.0.0",
+                      runtimeHint: "npx",
+                      transport: { type: "stdio" },
+                      environmentVariables: [
+                        {
+                          name: "WORKSPACE_ROOT",
+                          description: "Absolute workspace path",
+                          isRequired: true,
+                        },
+                      ],
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+    });
+
+    const result = await service.searchMarketplace("path-tools");
+
+    expect(result.entries[0]?.options[0]).toMatchObject({
+      kind: "stdio",
+      requiresAuth: false,
+      requiredEnv: [{ name: "WORKSPACE_ROOT", required: true }],
+    });
+  });
+
+  it("deletes an agents-file server from that file so a reload cannot resurrect it", async () => {
+    const home = makeHome();
+    process.env.HOME = home;
+    await writeAgentsUserMcp(home, {
+      "filesystem-mcp": { command: "npx", args: ["filesystem-mcp@1.0.0"] },
+    });
+    const service = createMcpSyncService();
+    const loaded = await service.loadMcpFromUserDirectory({});
+    const record = loaded.servers.find((server) => server.name === "filesystem-mcp");
+    expect(record?.location).toMatchObject({ source: "agents", scope: "user" });
+
+    await service.saveMcpToUserDirectory({
+      action: "delete",
+      source: "zcodeagentmcp",
+      name: "filesystem-mcp",
+      location: record?.location,
+    });
+
+    const reloaded = await service.loadMcpFromUserDirectory({});
+    expect(reloaded.servers.some((server) => server.name === "filesystem-mcp")).toBe(false);
   });
 
   it("fails closed for non-JSON and oversized marketplace responses", async () => {

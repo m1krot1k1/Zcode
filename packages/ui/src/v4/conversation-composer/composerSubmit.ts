@@ -28,6 +28,7 @@ import type { usePluginUiModelContexts } from "@/plugin-ui/index.js";
 import type { useWebElementContexts } from "@/v4/composer/useWebElementContexts.js";
 import type { useScopedConversationTelemetrySupervisor } from "@/v4/telemetry/ConversationTelemetryAttachment.js";
 import { pendingCommandRegistry } from "@/v4/pendingCommandRegistry.js";
+import { getVoiceDictationController } from "@/v4/composer/voice/voiceDictationController.js";
 import { arePromptHistoryEntriesEqual } from "./helpers.js";
 import type { ConversationComposerProps, HeldQueueConfirmation } from "./types.js";
 
@@ -213,6 +214,9 @@ export async function runComposerSubmit(
   });
   pendingRef.current = true;
   setPending(true);
+  // Отправка завершает активную диктовку: микрофон закрывается сразу, а поздний
+  // `final` не дописывает текст в следующий черновик (см. voice-dictation.md).
+  getVoiceDictationController().finishForSend();
   // Ghost autocomplete is a model request in the same agent queue. Cancel it before the
   // send command so a slow suggestion cannot delay the user's turn by its whole latency.
   inputApiRef.current?.cancelGhostAutocomplete?.();

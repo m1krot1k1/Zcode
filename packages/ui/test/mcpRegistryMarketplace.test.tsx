@@ -12,6 +12,8 @@ import {
 import { ZCodeIntlProvider } from "@/i18n/IntlProvider.js";
 import { ServiceProvider } from "@/hooks/useServices.js";
 import {
+  isMcpRegistryCatalogCacheFresh,
+  MCP_REGISTRY_CATALOG_TTL_MS,
   McpRegistryMarketplace,
   resetMcpRegistryCatalogPreloadForTests,
 } from "@/settings/McpRegistryMarketplace.js";
@@ -88,6 +90,18 @@ function renderPanel(
 }
 
 describe("Official MCP Registry panel", () => {
+  it("reuses the registry catalog inside the throttle window and refreshes after it", () => {
+    const loadedAt = 1_000_000;
+
+    expect(isMcpRegistryCatalogCacheFresh(loadedAt, loadedAt + 1_000)).toBe(true);
+    expect(
+      isMcpRegistryCatalogCacheFresh(loadedAt, loadedAt + MCP_REGISTRY_CATALOG_TTL_MS - 1),
+    ).toBe(true);
+    expect(isMcpRegistryCatalogCacheFresh(loadedAt, loadedAt + MCP_REGISTRY_CATALOG_TTL_MS)).toBe(
+      false,
+    );
+  });
+
   it("uses the single settings search and shows the Registry npx command", async () => {
     const { searchMarketplace } = renderPanel();
 
@@ -98,9 +112,7 @@ describe("Official MCP Registry panel", () => {
     await screen.findByText("io.modelcontextprotocol/sequential-thinking");
     expect(searchMarketplace).toHaveBeenCalledWith("sequential");
     expect(screen.queryByTestId("mcp-registry-search")).toBeNull();
-    expect(
-      screen.getByText("npx -y @example/server-sequential@2025.1.0"),
-    ).toBeTruthy();
+    expect(screen.getByText("npx -y @example/server-sequential@2025.1.0")).toBeTruthy();
     const configureButton = screen.getByTestId(
       "mcp-registry-configure-io.modelcontextprotocol/sequential-thinking-0",
     );

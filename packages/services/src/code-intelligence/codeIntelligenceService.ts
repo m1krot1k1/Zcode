@@ -62,6 +62,12 @@ interface CodeIntelligenceServiceOptions {
   beforeReadStatusProgress?: () => Promise<void>;
   /** Тестовый seam для локального embedding runtime. */
   localEmbeddingRuntime?: LocalEmbeddingRuntime;
+  /**
+   * Resolves the API key of a connected chat provider that serves the same
+   * HTTPS origin as the embedding endpoint. Used only when the user explicitly
+   * asks to reuse provider credentials; никогда не возвращается в renderer.
+   */
+  resolveProviderApiKeyForEndpoint?: (endpoint: string) => Promise<string | undefined>;
 }
 
 interface WorkspaceProgress {
@@ -77,6 +83,14 @@ export function createCodeIntelligenceService(
   const indexRootDir = options.indexRootDir ?? join(getZCodeDataRootDir(), "code-intelligence");
   const fetchImpl = options.fetch ?? fetch;
   const credentialService = options.credentialService;
+  const resolveProviderApiKey = async (endpoint: string | undefined) => {
+    if (!endpoint || !options.resolveProviderApiKeyForEndpoint) return undefined;
+    try {
+      return await options.resolveProviderApiKeyForEndpoint(endpoint);
+    } catch {
+      return undefined;
+    }
+  };
   const localEmbedding =
     options.localEmbeddingRuntime ?? createLocalEmbeddingRuntime({ fetch: fetchImpl });
   const progressByIdentity = new Map<string, WorkspaceProgress>();
@@ -509,8 +523,13 @@ export function createCodeIntelligenceService(
 
     async testEmbeddingConfig(params): Promise<EmbeddingTestResult> {
       const workspace = resolveWorkspace(params);
+      // Пользователь может выбрать «использовать ключ подключённого провайдера»:
+      // ключ резолвится на Host и в renderer не попадает.
+      const draftKey =
+        params.apiKey?.trim() ||
+        (params.useProviderCredentials ? await resolveProviderApiKey(params.endpoint) : undefined);
       return probeEmbeddingProvider(
-        params,
+        { ...params, ...(draftKey ? { apiKey: draftKey } : {}) },
         embeddingCredentialKey(workspace.key),
         credentialService,
         fetchImpl,
@@ -524,7 +543,16 @@ export function createCodeIntelligenceService(
       if (!cleared && params.endpoint && params.model) {
         validateEmbeddingConfig(params.provider, params.endpoint, params.model);
       }
-      await writeEmbeddingSettings(credentialService, workspace.key, params, indexRootDir);
+      const providerKey =
+        params.useProviderCredentials && typeof params.apiKey !== "string" && !cleared
+          ? await resolveProviderApiKey(params.endpoint ?? undefined)
+          : undefined;
+      await writeEmbeddingSettings(
+        credentialService,
+        workspace.key,
+        providerKey ? { ...params, apiKey: providerKey } : params,
+        indexRootDir,
+      );
       await client
         .embeddingConfig({
           ...refOf(params),

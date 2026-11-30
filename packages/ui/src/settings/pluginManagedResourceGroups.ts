@@ -104,6 +104,29 @@ interface PluginMcpServerGroup {
   pluginName: string;
 }
 
+/**
+ * Drops plugin-declared MCP servers that are already present as a local server.
+ *
+ * A plugin may inject the same server the user saved manually; showing it in the
+ * installed group and in the plugin group reads as a duplicate row. The local
+ * configuration stays authoritative, so the plugin copy is hidden.
+ */
+export function filterPluginMcpServersDuplicatedInLocal(
+  items: readonly PluginMcpServerItem[],
+  localServerNames: Iterable<string>,
+): PluginMcpServerItem[] {
+  const local = new Set(
+    [...localServerNames].map((name) => name.trim().toLowerCase()).filter(Boolean),
+  );
+  if (local.size === 0) return [...items];
+  return items.filter((item) => {
+    const candidates = [item.name, item.runtimeServerName]
+      .map((name) => name?.trim().toLowerCase())
+      .filter((name): name is string => Boolean(name));
+    return !candidates.some((name) => local.has(name));
+  });
+}
+
 export function groupPluginMcpServersByPlugin(
   items: readonly PluginMcpServerItem[],
 ): PluginMcpServerGroup[] {

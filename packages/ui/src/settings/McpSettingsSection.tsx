@@ -8,12 +8,10 @@
  * `./mcp-settings-section/`; this module keeps the public API and the
  * hook/effect order of the section.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   COMMUNITY_MCP_PRESETS,
-  filterClineMcpMarketplaceEntries,
   filterCommunityMcpPresets,
-  type ClineMcpMarketplaceCatalog,
   type RemoteTarget,
   type ZCodeMcpServer,
 } from "@zcode/shared";
@@ -31,11 +29,8 @@ import { SettingsResourceGroupHeader } from "@/settings/SettingsResourceGroup.js
 import { SettingsResourceHeaderActions } from "@/settings/SettingsResourceHeaderActions.js";
 import type { McpEditorMode } from "@/settings/mcpSettingsShared.js";
 import {
-  filterReviewedClinePresetDuplicates,
-  filterUninstalledMcpPresets,
-} from "@/settings/mcpRegistryCatalogView.js";
-import {
   buildPluginMcpServerItems,
+  filterPluginMcpServersDuplicatedInLocal,
   filterLocalMcpServers,
   groupPluginMcpServersByPlugin,
 } from "@/settings/pluginManagedResourceGroups.js";
@@ -43,7 +38,6 @@ import { selectPluginsForScope } from "@/settings/pluginCapabilityProjection.js"
 import { resolvePluginDisplayName } from "@/settings/pluginStoreListing.js";
 import { formatRemoteSkillSyncTarget } from "@/settings/RemoteSkillSyncDialog.js";
 import { createMcpSettingsActions } from "@/settings/mcp-settings-section/mcpSettingsSectionActions.js";
-import { McpCommunityCatalog } from "@/settings/mcp-settings-section/McpCommunityCatalog.js";
 import { McpSettingsEditorView } from "@/settings/mcp-settings-section/McpSettingsEditorView.js";
 import { PluginMcpServerList } from "@/settings/mcp-settings-section/PluginMcpServerList.js";
 import type { McpOAuthAuthorizationFollowupRefresh } from "@/settings/mcp-settings-section/mcpSettingsStatusList.js";
@@ -170,37 +164,8 @@ export function McpSettingsSection({
   const [presetDraft, setPresetDraft] = useState<ZCodeMcpServer | null>(null);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [remoteMcpSyncOpen, setRemoteMcpSyncOpen] = useState(false);
-  const [installingPresetIds, setInstallingPresetIds] = useState<Set<string>>(() => new Set());
   const [registryMcpResultCount, setRegistryMcpResultCount] = useState<number | null>(null);
-  const installingPresetIdsRef = useRef(new Set<string>());
   const query = searchQuery;
-  const [clineMarketplaceState, setClineMarketplaceState] = useState<"loading" | "ready" | "error">(
-    "loading",
-  );
-  const [clineMarketplaceCatalog, setClineMarketplaceCatalog] =
-    useState<ClineMcpMarketplaceCatalog | null>(null);
-  const clineMarketplaceRequestIdRef = useRef(0);
-  const loadClineMcpCatalog = useCallback(async () => {
-    const requestId = ++clineMarketplaceRequestIdRef.current;
-    setClineMarketplaceState("loading");
-    setClineMarketplaceCatalog(null);
-    try {
-      const catalog = await services.mcpSyncService.loadMarketplaceCatalog();
-      if (requestId !== clineMarketplaceRequestIdRef.current) return;
-      setClineMarketplaceCatalog(catalog);
-      setClineMarketplaceState("ready");
-    } catch {
-      if (requestId !== clineMarketplaceRequestIdRef.current) return;
-      setClineMarketplaceCatalog(null);
-      setClineMarketplaceState("error");
-    }
-  }, [services.mcpSyncService]);
-  useEffect(() => {
-    void loadClineMcpCatalog();
-    return () => {
-      clineMarketplaceRequestIdRef.current++;
-    };
-  }, [loadClineMcpCatalog]);
   const [editorMode, setEditorMode] = useState<McpEditorMode>("form");
   const [mcpConfigReadyWorkspaceKey, setMcpConfigReadyWorkspaceKey] = useState("");
   const [mcpOAuthAuthorizationFollowupRefresh, setMcpOAuthAuthorizationFollowupRefresh] =
@@ -257,34 +222,9 @@ export function McpSettingsSection({
     () => scopedServers.map((server) => server.config),
     [scopedServers],
   );
-  const presetScopeProjectPath = parentScopeKey === "user" ? undefined : activeWorkspacePath;
-  const addedPresetIds = useMemo(
-    () =>
-      new Set(
-        servers
-          .filter(
-            (server) =>
-              server.source === "zcodeagentmcp" && server.projectPath === presetScopeProjectPath,
-          )
-          .map((server) => server.name),
-      ),
-    [presetScopeProjectPath, servers],
-  );
   const matchingCommunityMcpPresets = useMemo(
     () => filterCommunityMcpPresets(COMMUNITY_MCP_PRESETS, query),
     [query],
-  );
-  const filteredCommunityMcpPresets = useMemo(
-    () => filterUninstalledMcpPresets(matchingCommunityMcpPresets, addedPresetIds),
-    [addedPresetIds, matchingCommunityMcpPresets],
-  );
-  const filteredClineMarketplaceEntries = useMemo(
-    () =>
-      filterReviewedClinePresetDuplicates(
-        filterClineMcpMarketplaceEntries(clineMarketplaceCatalog?.entries ?? [], query),
-        matchingCommunityMcpPresets,
-      ),
-    [clineMarketplaceCatalog, matchingCommunityMcpPresets, query],
   );
   const connectedRemoteSyncTarget =
     shouldShowRemoteSyncActions({
@@ -333,15 +273,22 @@ export function McpSettingsSection({
     () => new Map(availablePlugins.map((plugin) => [plugin.id, plugin.listing])),
     [availablePlugins],
   );
-  const filteredMcpCount =
-    filteredServers.length +
-    pluginMcpServers.length +
-    filteredCommunityMcpPresets.length +
-    filteredClineMarketplaceEntries.length;
+  /**
+   * 同一个 MCP 可能既是本机已保存的 server，又被插件声明注入；两处都显示会让列表
+   * 出现同名重复行。插件组只保留本机列表里没有的 server，本机配置仍是唯一事实。
+   */
+  const pluginMcpServersWithoutLocalDuplicates = useMemo(() => {
+    if (filteredServers.length === 0) return pluginMcpServers;
+    return filterPluginMcpServersDuplicatedInLocal(
+      pluginMcpServers,
+      filteredServers.map((server) => server.name),
+    );
+  }, [filteredServers, pluginMcpServers]);
+  const filteredMcpCount = filteredServers.length + pluginMcpServersWithoutLocalDuplicates.length;
   const visibleMcpCount = filteredMcpCount + (registryMcpResultCount ?? 0);
   const pluginMcpGroups = useMemo(
-    () => groupPluginMcpServersByPlugin(pluginMcpServers),
-    [pluginMcpServers],
+    () => groupPluginMcpServersByPlugin(pluginMcpServersWithoutLocalDuplicates),
+    [pluginMcpServersWithoutLocalDuplicates],
   );
   const mcpProjectionReady =
     !activeWorkspacePath ||
@@ -383,9 +330,7 @@ export function McpSettingsSection({
     handleSave,
     handleEdit,
     handleCreate,
-    handleCreateFromPreset,
     handleConfigureRegistryEntry,
-    handleInstallPreset,
     handleConnectProjectServer,
     handleOpenAuthorization,
     handleOpenPluginAuthorization,
@@ -396,7 +341,6 @@ export function McpSettingsSection({
     confirmDialog,
     editingServer,
     formScopeKey,
-    installingPresetIdsRef,
     intl,
     mcpSyncService: services.mcpSyncService,
     onFormScopeKeyChange,
@@ -406,7 +350,6 @@ export function McpSettingsSection({
     setEditingServer,
     setEditorMode,
     setFormScopeKey,
-    setInstallingPresetIds,
     setPresetDraft,
     setShowForm,
     store: {
@@ -414,7 +357,6 @@ export function McpSettingsSection({
       connectMcpServer,
       ensureLoadedForWorkspace,
       getEnabledMcpServersForZCode,
-      listSavedServers: () => useMcpStore.getState().servers,
       toggleServer,
       updateScopedMcpServer,
       updateServerStatus,
@@ -439,7 +381,7 @@ export function McpSettingsSection({
       return;
     }
 
-    await deleteScopedMcpServer(server.source, server.name, server.projectPath);
+    await deleteScopedMcpServer(server.source, server.name, server.projectPath, server.location);
     setEditingServer(null);
     setShowForm(false);
     setEditorMode("form");
@@ -521,18 +463,6 @@ export function McpSettingsSection({
         className={!mcpProjectionReady || hasEmptySearchResult ? "hidden" : "space-y-6"}
         data-mcp-list-layout="grouped"
       >
-        <McpCommunityCatalog
-          presets={filteredCommunityMcpPresets}
-          discoveredEntries={filteredClineMarketplaceEntries}
-          discoveryState={clineMarketplaceState}
-          rejectedEntryCount={clineMarketplaceCatalog?.rejectedEntryCount ?? 0}
-          onRefreshDiscovery={() => void loadClineMcpCatalog()}
-          onSelect={handleCreateFromPreset}
-          addedPresetIds={addedPresetIds}
-          installingPresetIds={installingPresetIds}
-          onInstall={(preset) => void handleInstallPreset(preset)}
-          onOpenSource={(sourceUrl) => platform.openExternal(sourceUrl)}
-        />
         <section
           className={hideInstalledGroup ? "hidden" : "space-y-4"}
           data-mcp-plugin-group="installed"

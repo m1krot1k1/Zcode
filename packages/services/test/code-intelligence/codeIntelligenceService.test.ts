@@ -264,6 +264,53 @@ describe("code intelligence embedding configuration", () => {
     });
   });
 
+  it("copies the connected provider key only when reuse is explicitly requested", async () => {
+    const root = await mkdtemp(join(tmpdir(), "zcode-code-intelligence-"));
+    temporaryRoots.push(root);
+    const workspacePath = join(root, "workspace");
+    await mkdir(workspacePath, { recursive: true });
+    const credentials = new Map<string, string>();
+    const requests: Array<RequestInit | undefined> = [];
+    const service = createCodeIntelligenceService({
+      indexRootDir: join(root, "indexes"),
+      credentialService: {
+        load: async (key) => credentials.get(key) ?? null,
+        save: async (key, value) => {
+          credentials.set(key, value);
+        },
+        delete: async (key) => {
+          credentials.delete(key);
+        },
+      },
+      fetch: vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        requests.push(init);
+        return Response.json({
+          data: Array.from({ length: 32 }, (_, index) => ({ index, embedding: [1, 0] })),
+        });
+      }) as typeof fetch,
+      resolveProviderApiKeyForEndpoint: async (endpoint) =>
+        endpoint.startsWith("https://opencode.ai/inference/go/") ? "provider-key" : undefined,
+    });
+    services.push(service);
+    const config = {
+      workspacePath,
+      provider: "openai-compatible" as const,
+      endpoint: "https://opencode.ai/inference/go/openai/v1/embeddings",
+      model: "qwen3-embedding-8b",
+    };
+
+    await service.setEmbeddingConfig({ ...config, useProviderCredentials: true });
+
+    await expect(service.getStatus({ workspacePath })).resolves.toMatchObject({
+      embedding: { apiKeyConfigured: true, model: "qwen3-embedding-8b" },
+    });
+    await expect(
+      service.testEmbeddingConfig({ ...config, apiKey: "", useProviderCredentials: true }),
+    ).resolves.toMatchObject({ ok: true });
+    const authorization = new Headers(requests.at(-1)?.headers).get("authorization");
+    expect(authorization).toBe("Bearer provider-key");
+  });
+
   it("exposes the managed Ollama runtime through the flat RPC function property", async () => {
     const { service } = await createTestService();
     expect(typeof service.localRuntime).toBe("function");

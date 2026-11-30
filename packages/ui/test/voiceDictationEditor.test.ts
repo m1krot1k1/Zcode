@@ -4,6 +4,7 @@ import {
   applyEditorVoiceDictation,
   beginEditorVoiceDictation,
   cancelEditorVoiceDictation,
+  finishEditorVoiceDictation,
 } from "../src/lexical-chat-input/editorOperations.js";
 
 function createTextEditor(initialText: string) {
@@ -65,6 +66,19 @@ describe("voice dictation editor operations", () => {
     applyEditorVoiceDictation(editor, "Привет, это проверка");
     applyEditorVoiceDictation(editor, "Привет, это проверка.", true);
     expect(readText(editor)).toBe("Привет, это проверка.");
+  });
+
+  it("closes the range on send without erasing the inserted text", () => {
+    const editor = createTextEditor("Before ");
+    beginEditorVoiceDictation(editor);
+    applyEditorVoiceDictation(editor, "hello");
+    expect(readText(editor)).toBe("Before hello");
+
+    finishEditorVoiceDictation(editor);
+    // The message being sent keeps its text; a late final has no range to rewrite.
+    applyEditorVoiceDictation(editor, "late tail", true);
+
+    expect(readText(editor)).toBe("Before hello");
   });
 
   it("keeps surrounding draft text and cancels only the inserted range", () => {

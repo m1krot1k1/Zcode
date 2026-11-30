@@ -10,7 +10,7 @@ import { buildDirectoryMcpLocation, findDescriptorByLocation } from "./paths.js"
 import {
   cleanupLegacyMcpEnabledOverride,
   writeServerEnabledToFile,
-  writeZCodeServersToFile,
+  writeDirectoryServersToFile,
 } from "./serverMapConfig.js";
 import {
   readDirectoryServersFromFile,
@@ -52,8 +52,14 @@ export async function saveMcpToUserDirectory(
   }
 
   const scope: Exclude<McpScope, "common"> = payload.projectPath ? "workspace" : "user";
+  // Bug 原因: удаление всегда писало в ZCode settings, но чтение падает обратно на
+  // `.agents/mcp.json`, если ZCode-файл пуст. Сервер из `.agents` возвращался после
+  // перезагрузки. Теперь запись идёт в тот файл, из которого сервер был прочитан.
+  const descriptor = payload.location
+    ? findDescriptorByLocation(payload.location)
+    : ZCODE_MCP_DESCRIPTOR;
   const existingServers = await readDirectoryServersFromFile(
-    ZCODE_MCP_DESCRIPTOR,
+    descriptor,
     scope,
     payload.projectPath,
   );
@@ -70,5 +76,5 @@ export async function saveMcpToUserDirectory(
     delete nextServers[payload.name];
   }
 
-  await writeZCodeServersToFile(scope, nextServers, payload.projectPath);
+  await writeDirectoryServersToFile(descriptor, scope, nextServers, payload.projectPath);
 }
