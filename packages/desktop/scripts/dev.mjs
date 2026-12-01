@@ -6,6 +6,12 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { prepareDevElectronAppBundle } from "./devElectronAppBundle.mjs";
+import {
+  ELECTRON_RESTART_MARKERS,
+  changedMarkers,
+  createRestartScheduler,
+  readMarkerSignatures,
+} from "./devBuildRestart.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const mainBundle = resolve(root, "out/main/index.js");
@@ -129,13 +135,56 @@ if (process.platform === "darwin" && existsSync(electronBinary)) {
   console.log(`[dev] Prepared macOS ZCode Dev bundle: ${devBundle.appPath}`);
 }
 
-const electron = spawn(electronCommand, [".", ...resolveDevMediaArgs()], {
-  cwd: root,
-  stdio: "inherit",
-  env: { ...process.env, ELECTRON_RENDERER_URL: rendererUrl },
-  windowsHide: true,
-  detached: process.platform !== "win32",
-});
+const restartMarkerPaths = ELECTRON_RESTART_MARKERS.map((marker) => resolve(root, marker));
+const buildWatchIntervalMs = 500;
+
+let electron;
+let electronClosed = true;
+let shuttingDown = false;
+let restarting = false;
+let resolveRestartClose;
+let forceKillTimer;
+let hardExitTimer;
+let buildSnapshot = new Map();
+
+/**
+ * 修因：tsup watch 重写带 hash 的 chunk 后会删除旧文件，而只启动一次的 Electron 仍持有
+ * 旧引用；之后任何懒加载 import() 都会 ERR_MODULE_NOT_FOUND（远程 SSH 连接就是这样失败的）。
+ * 构建标记更新后必须换一个进程，让新 build 的 chunk 引用与磁盘一致。
+ */
+function launchElectron() {
+  electronClosed = false;
+  electron = spawn(electronCommand, [".", ...resolveDevMediaArgs()], {
+    cwd: root,
+    stdio: "inherit",
+    env: { ...process.env, ELECTRON_RENDERER_URL: rendererUrl },
+    windowsHide: true,
+    detached: process.platform !== "win32",
+  });
+  // 启动瞬间的标记快照作为基线；此后任何变化都意味着产物又被构建过。
+  buildSnapshot = readMarkerSignatures(restartMarkerPaths);
+  electron.on("error", (error) => {
+    console.error("[dev] Failed to start Electron:", error);
+    process.exit(1);
+  });
+  electron.on("close", (code, signal) => {
+    electronClosed = true;
+    clearTimeout(forceKillTimer);
+    if (restarting) {
+      restarting = false;
+      resolveRestartClose?.();
+      resolveRestartClose = undefined;
+      return;
+    }
+    clearTimeout(hardExitTimer);
+    if (shuttingDown) {
+      process.exit(0);
+    }
+    process.exit(code ?? (signal ? 1 : 0));
+  });
+}
+
+launchElectron();
 
 function resolveDevMediaArgs() {
   // Dev-only fake microphone for voice UI verification; production never sets this.
@@ -147,11 +196,6 @@ function resolveDevMediaArgs() {
     `--use-file-for-fake-audio-capture=${file}`,
   ];
 }
-
-let electronClosed = false;
-let shuttingDown = false;
-let forceKillTimer;
-let hardExitTimer;
 
 function signalElectronTree(signal) {
   if (electronClosed || !electron.pid) {
@@ -186,6 +230,38 @@ function forceKillElectronTree() {
   signalElectronTree("SIGKILL");
 }
 
+const restartScheduler = createRestartScheduler({
+  onRestart: () => {
+    void restartElectron();
+  },
+});
+
+const buildWatchTimer = setInterval(() => {
+  if (shuttingDown || restarting || electronClosed) return;
+  const next = readMarkerSignatures(restartMarkerPaths);
+  const changed = changedMarkers(buildSnapshot, next);
+  if (changed.length === 0) return;
+  buildSnapshot = next;
+  restartScheduler.schedule();
+}, buildWatchIntervalMs);
+
+async function restartElectron() {
+  if (shuttingDown || restarting || electronClosed) return;
+  // out 被整体删除（pre-dev / 生产构建清理）而重建尚未落盘时重启只会拉不起进程；
+  // 等标记重新出现会再次触发变化，那时再换进程。
+  if (!existsSync(mainBundle)) return;
+  console.log("[dev] Build output changed, restarting Electron...");
+  restarting = true;
+  const closed = new Promise((resolveClosed) => {
+    resolveRestartClose = resolveClosed;
+  });
+  signalElectronTree("SIGTERM");
+  forceKillTimer = setTimeout(forceKillElectronTree, 1_500);
+  await closed;
+  if (shuttingDown) return;
+  launchElectron();
+}
+
 function shutdownFromSignal(signal) {
   if (shuttingDown) {
     forceKillElectronTree();
@@ -193,6 +269,8 @@ function shutdownFromSignal(signal) {
   }
 
   shuttingDown = true;
+  clearInterval(buildWatchTimer);
+  restartScheduler.cancel();
   console.log(`[dev] Received ${signal}, stopping Electron...`);
   // concurrently 收到 Ctrl+C 后只会结束 node scripts/dev.mjs 这层包装进程，
   // Electron 在 macOS 上不会可靠响应 SIGINT/SIGTERM，之前会被 orphan 到 ppid=1 继续占用端口和日志。
@@ -205,18 +283,3 @@ function shutdownFromSignal(signal) {
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
   process.once(signal, () => shutdownFromSignal(signal));
 }
-
-electron.on("error", (error) => {
-  console.error("[dev] Failed to start Electron:", error);
-  process.exit(1);
-});
-
-electron.on("close", (code, signal) => {
-  electronClosed = true;
-  clearTimeout(forceKillTimer);
-  clearTimeout(hardExitTimer);
-  if (shuttingDown) {
-    process.exit(0);
-  }
-  process.exit(code ?? (signal ? 1 : 0));
-});
