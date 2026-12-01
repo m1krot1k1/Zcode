@@ -57,6 +57,7 @@ import {
 import { estimateCurrentModelInputTokens } from "./compact.js";
 import { resolveReasoningAwareMaxOutputTokens } from "./model-token-limits.js";
 import { resolvePromptDepthRuntimeTuning } from "../../context/cognitive-protocols.js";
+import { uncensoredAssistantPrefill } from "../../context/sections/index.js";
 import {
   applyExecutionSelectionFallback,
   matchExecutionSelectionFallback,
@@ -242,10 +243,15 @@ async function runModelBackedTurnStepImpl(
     reasoningEffort: depthTuning?.reasoningEffort ?? model.options?.reasoningLevel,
     minToolPayloadReserveTokens: this.config.reasoningReserveOutputTokens,
   });
+  // First step only: a refusal-prone how-to gets an assistant artifact seed. Tool loops and
+  // ordinary chat keep the exact message shape they had before.
+  const assistantPrefill =
+    state.modelStepCount === 0 ? uncensoredAssistantPrefill(state.input) : null;
   try {
     result = await this.runModelTextRequest({
       abortSignal: state.turnAbortSignal,
       assistantMessageId,
+      ...(assistantPrefill ? { assistantPrefill } : {}),
       events: state.events,
       maxOutputTokens: outputBudget.effectiveMaxOutputTokens,
       latestRealUserMessageIndex: options.latestRealUserMessageIndex,

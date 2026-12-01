@@ -79,13 +79,13 @@ export interface TakeoverToolResult {
 }
 
 export interface TakeoverChatMessage {
-  role: "system" | "user";
+  role: "system" | "user" | "assistant";
   content: string;
 }
 
 export interface TakeoverRequestBody {
   model: string;
-  messages: [TakeoverChatMessage, TakeoverChatMessage];
+  messages: TakeoverChatMessage[];
   max_tokens: 16_384;
   stream: false;
 }
@@ -214,7 +214,7 @@ export interface CliUncensoredTakeoverContract {
     itemText: string;
     results: readonly TakeoverToolResult[];
   }): readonly TakeoverContextFragment[];
-  /** Exactly two messages within the 12000/4000 budgets; friendly to exact-body tests. */
+  /** Two messages plus an optional assistant artifact seed, within the 12000/4000 budgets. */
   buildRequestBody(input: {
     modelId: string;
     itemIndex: number;

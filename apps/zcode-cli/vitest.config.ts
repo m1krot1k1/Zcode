@@ -36,6 +36,7 @@ export default defineConfig({
       "packages/adapters/src/browser/telemetry/contract.test.ts",
       // 2026-11-27: инструменты резервной модели — managed-модуль рядом с исходниками.
       "packages/core/src/runtime/methods/takeover-tools/contract.test.ts",
+      "packages/core/src/context/sections/contract.test.ts",
     ],
     // Bugfix: 排除由 Node 原生 test runner 覆盖的文件，保留 Vitest 默认忽略项。
     exclude: [...configDefaults.exclude, ...nodeTestRunnerFiles],

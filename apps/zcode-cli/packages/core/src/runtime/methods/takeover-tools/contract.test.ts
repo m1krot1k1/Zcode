@@ -17,7 +17,7 @@ describe("cli-core-takeover-tools contract", () => {
       [{ toolCallId: "c1", toolName: "Bash", content: "ok", isError: false }],
     );
     expect(messages.map((message) => message.role)).toEqual(["assistant", "tool"]);
-    expect(messages[0]?.content).toContain("Bash");
+    expect(messages[0]?.toolCalls?.[0]?.name).toBe("Bash");
     expect(TAKEOVER_TOOL_ROUNDS).toBeGreaterThan(0);
   });
 });

@@ -151,9 +151,13 @@ export function createUncensoredSettingsService(
       const mapping = await mirrorProviders(workspace, false);
       const config = await store.readTakeoverConfig(workspace);
       // CLI использует mirror-провайдера: тот же normal provider/model, что и в чате.
+      // Если у записи есть прямой ключ, raw-путь надёжнее: mirror-провайдер в реестре
+      // может ссылаться на другой credential и отдавать 401. Mirror остаётся fallback.
       const providers = config.providers.map((provider) => ({
         ...provider,
-        providerId: mapping.get(provider.name) ?? provider.providerId ?? null,
+        providerId: provider.apiKey
+          ? null
+          : (mapping.get(provider.name) ?? provider.providerId ?? null),
       }));
       if (providers.length > 0) return { providers };
       // Remote Environment получает mirror-провайдеров через provisioning, но файла

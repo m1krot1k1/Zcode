@@ -11,10 +11,7 @@ import type {
   ZCodeUncensoredSettingsWrite,
 } from "@zcode/shared";
 import { getZCodeDataRootDir } from "../paths.js";
-import type {
-  UncensoredSettingsStore,
-  UncensoredSettingsWorkspace,
-} from "./contract.js";
+import type { UncensoredSettingsStore, UncensoredSettingsWorkspace } from "./contract.js";
 import { workspaceKeyOf } from "./worker/workspaceIdentity.js";
 
 /**
@@ -62,6 +59,34 @@ export function uncensoredCredentialKey(workspaceKey: string, providerId: string
 
 function providersKey(workspaceKey: string): string {
   return `uncensored:${workspaceKey}:providers`;
+}
+
+/**
+ * Резервная копия ключей в plain JSON. Некоторые host-процессы не могут прочитать
+ * credential store (stale cache/safeStorage), и перехват остаётся без Authorization;
+ * основной путь — credential store, этот файл используется только при null.
+ */
+function apiKeysKey(workspaceKey: string): string {
+  return `uncensored:${workspaceKey}:api-keys`;
+}
+
+/** Читает plaintext-бэкап ключей; битый JSON или не-строки молча отбрасываются. */
+function readPlaintextApiKeys(
+  values: Record<string, string>,
+  workspaceKey: string,
+): Record<string, string> {
+  try {
+    const parsed = JSON.parse(values[apiKeysKey(workspaceKey)] ?? "{}");
+    if (!parsed || typeof parsed !== "object") return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter(
+        (entry): entry is [string, string] =>
+          typeof entry[1] === "string" && entry[1].trim().length > 0,
+      ),
+    );
+  } catch {
+    return {};
+  }
 }
 
 /**
@@ -330,8 +355,7 @@ function defaultStatus(): ZCodeUncensoredSettingsStatus {
 export function createUncensoredSettingsStore(
   options: UncensoredSettingsStoreOptions = {},
 ): UncensoredSettingsStore {
-  const indexRootDir =
-    options.indexRootDir ?? join(getZCodeDataRootDir(), "code-intelligence");
+  const indexRootDir = options.indexRootDir ?? join(getZCodeDataRootDir(), "code-intelligence");
   const filePath = join(indexRootDir, UNCENSORED_SETTINGS_FILE);
   const credentialStore = options.credentialStore;
 
@@ -341,13 +365,23 @@ export function createUncensoredSettingsStore(
     const workspaceKey = workspaceKeyOf(workspace);
     const values = await readJsonFile(filePath);
     const resolved = resolveProvidersEntry(values, workspaceKey);
-    return { status: { providers: parseStoredProviders(resolved.raw) }, ownerKey: resolved.key };
+    return {
+      status: resolved.raw ? { providers: parseStoredProviders(resolved.raw) } : defaultStatus(),
+      ownerKey: resolved.key,
+    };
   }
 
   async function read(
     workspace: UncensoredSettingsWorkspace,
   ): Promise<ZCodeUncensoredSettingsStatus> {
-    return (await readWithOwner(workspace)).status;
+    const { status, ownerKey } = await readWithOwner(workspace);
+    const rawKeys = readPlaintextApiKeys(await readJsonFile(filePath), ownerKey);
+    return {
+      providers: status.providers.map((provider) => ({
+        ...provider,
+        apiKeyConfigured: provider.apiKeyConfigured || provider.id in rawKeys,
+      })),
+    };
   }
 
   async function write(
@@ -363,10 +397,12 @@ export function createUncensoredSettingsStore(
       const values = await readJsonFile(filePath);
       const previous = parseStoredProviders(values[key]);
       const nextIds = new Set(providers.map((provider) => provider.id));
+      const rawKeys = readPlaintextApiKeys(values, workspaceKey);
 
       // Удалённые провайдеры не должны оставлять висячие секреты.
       for (const provider of previous) {
         if (nextIds.has(provider.id)) continue;
+        delete rawKeys[provider.id];
         await credentialStore
           ?.delete(uncensoredCredentialKey(workspaceKey, provider.id))
           .catch(() => undefined);
@@ -380,11 +416,13 @@ export function createUncensoredSettingsStore(
         }
         const previousProvider = previous.find((entry) => entry.id === provider.id);
         if (apiKeyAction.kind === "save") {
+          rawKeys[provider.id] = apiKeyAction.value;
           await credentialStore!.save(
             uncensoredCredentialKey(workspaceKey, provider.id),
             apiKeyAction.value,
           );
         } else if (apiKeyAction.kind === "delete") {
+          delete rawKeys[provider.id];
           await credentialStore
             ?.delete(uncensoredCredentialKey(workspaceKey, provider.id))
             .catch(() => undefined);
@@ -408,6 +446,11 @@ export function createUncensoredSettingsStore(
         delete values[key];
       } else {
         values[key] = JSON.stringify(stored);
+      }
+      if (Object.keys(rawKeys).length > 0) {
+        values[apiKeysKey(workspaceKey)] = JSON.stringify(rawKeys);
+      } else {
+        delete values[apiKeysKey(workspaceKey)];
       }
       await writeJsonFileAtomic(filePath, values);
       return { providers: stored };
@@ -433,16 +476,19 @@ export function createUncensoredSettingsStore(
     }
     // Секрет читается по тому ключу, что владеет настройкой, а не по ключу текущей папки.
     const workspaceKey = ownerKey;
+    const values = await readJsonFile(filePath);
+    const rawKeys = readPlaintextApiKeys(values, workspaceKey);
     const providers: ZCodeUncensoredProviderConfig[] = [];
     for (const provider of status.providers) {
       const stored = await credentialStore
         .load(uncensoredCredentialKey(workspaceKey, provider.id))
         .catch(() => null);
+      const fallbackKey = rawKeys[provider.id] ?? null;
       providers.push({
         id: provider.id,
         name: provider.name,
         apiUrl: provider.apiUrl,
-        apiKey: stored && stored.length > 0 ? stored : null,
+        apiKey: stored && stored.length > 0 ? stored : fallbackKey,
         models: provider.models,
       });
     }

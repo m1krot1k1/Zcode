@@ -982,6 +982,8 @@ export interface DrainedPendingInputDiagnostics {
 }
 
 export interface RunModelTextRequestOptions {
+  /** Optional assistant prefix; the provider continues from it and core restores it in text. */
+  assistantPrefill?: string;
   toolSearchEnabled?: boolean;
   abortSignal?: AbortSignal;
   assistantMessageId: MessageId;

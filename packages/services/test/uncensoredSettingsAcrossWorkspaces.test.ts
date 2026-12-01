@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -75,7 +75,37 @@ describe("uncensored takeover config across workspaces", () => {
     });
 
     const config = await store.readTakeoverConfig(ownWorkspace);
-
     expect(config.providers.map((provider) => provider.id)).toEqual(["provider-own"]);
+  });
+
+  it("keeps a plaintext key when the credential store returns null", async () => {
+    const root = mkdtempSync(join(tmpdir(), "zcode-uncensored-"));
+    const ownWorkspace = workspace("/home/user/repo");
+    const credentialStore: UncensoredCredentialStore = {
+      load: vi.fn(async () => null),
+      save: vi.fn(async () => undefined),
+      delete: vi.fn(async () => undefined),
+    };
+    const store = createUncensoredSettingsStore({
+      indexRootDir: root,
+      credentialStore,
+    });
+    const provider = {
+      id: "provider-plain",
+      name: "plain",
+      apiUrl: "https://plain.test/v1",
+      models: [{ id: "m", enabled: true }],
+    };
+
+    await store.write(ownWorkspace, { providers: [{ ...provider, apiKey: "secret" }] });
+
+    expect((await store.readTakeoverConfig(ownWorkspace)).providers[0]?.apiKey).toBe("secret");
+    expect((await store.read(ownWorkspace)).providers[0]?.apiKeyConfigured).toBe(true);
+
+    await store.write(ownWorkspace, { providers: [{ ...provider, apiKey: null }] });
+
+    expect((await store.readTakeoverConfig(ownWorkspace)).providers[0]?.apiKey).toBeNull();
+    const file = JSON.parse(readFileSync(join(root, UNCENSORED_SETTINGS_FILE), "utf8"));
+    expect(Object.keys(file).some((key) => key.endsWith(":api-keys"))).toBe(false);
   });
 });

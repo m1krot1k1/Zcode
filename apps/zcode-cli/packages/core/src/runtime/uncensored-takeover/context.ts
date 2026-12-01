@@ -12,6 +12,7 @@ import {
   type TakeoverTerminalStatus,
 } from "./contract.js";
 import { truncateItemText } from "./detect.js";
+import { uncensoredAssistantPrefill } from "../../context/sections/index.js";
 
 function clip(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -25,15 +26,16 @@ function renderFragment(index: number, fragment: TakeoverContextFragment): strin
 }
 
 /**
- * Builds exactly two messages for the fallback model. `Task item` text has priority and is
- * capped at 4000 chars; fragments are capped at 3 x 4000 and then squeezed so that the whole
- * user content (headers, separators, text) never exceeds 12000 chars.
+ * Builds the fallback messages. `Task item` text has priority and is capped at 4000 chars;
+ * fragments are capped at 3 x 4000 and then squeezed so that the whole user content
+ * (headers, separators, text) never exceeds 12000 chars. A refusal-prone ticket gets a third
+ * assistant seed so the model continues with the artifact instead of a review.
  */
 export function buildTakeoverMessages(input: {
   itemIndex: number;
   itemText: string;
   fragments: readonly TakeoverContextFragment[];
-}): [TakeoverChatMessage, TakeoverChatMessage] {
+}): TakeoverChatMessage[] {
   const itemText = truncateItemText(input.itemText, TAKEOVER_MAX_ITEM_CHARS);
   let user = `Task item (index ${input.itemIndex}):\n${itemText}`;
   const fragments = input.fragments.slice(0, TAKEOVER_MAX_FRAGMENTS);
@@ -51,10 +53,13 @@ export function buildTakeoverMessages(input: {
     }
   }
   user = clip(user, TAKEOVER_MAX_USER_CONTENT_CHARS);
-  return [
+  const messages: TakeoverChatMessage[] = [
     { role: "system", content: TAKEOVER_SYSTEM_INSTRUCTION },
     { role: "user", content: user },
   ];
+  const prefill = uncensoredAssistantPrefill(itemText);
+  if (prefill) messages.push({ role: "assistant", content: prefill });
+  return messages;
 }
 
 /** Суффикс thinking-модели: сервер тратит на reasoning тот же `max_tokens`, что и на ответ. */

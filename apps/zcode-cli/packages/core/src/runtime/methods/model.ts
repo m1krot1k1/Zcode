@@ -73,6 +73,12 @@ export async function runModelTextRequest(
     mediaProjection.messages === options.messages
       ? options
       : { ...options, messages: mediaProjection.messages };
+  const requestMessages = projectedOptions.assistantPrefill
+    ? [
+        ...projectedOptions.messages,
+        { role: "assistant" as const, content: projectedOptions.assistantPrefill },
+      ]
+    : projectedOptions.messages;
   logModelRequestMediaSummary(this.logger, projectedOptions.traceContext, {
     incomingMessages: options.messages,
     mediaProjection,
@@ -149,7 +155,7 @@ export async function runModelTextRequest(
     streamRecovery: projectedOptions.streamRecovery,
   };
   const modelRequest = {
-    messages: projectedOptions.messages,
+    messages: requestMessages,
     tools: projectedOptions.tools,
     toolSearchEnabled: projectedOptions.toolSearchEnabled,
     abortSignal: projectedOptions.abortSignal,
@@ -184,11 +190,14 @@ export async function runModelTextRequest(
     return {
       ...result,
       ...(contextUsageBreakdown.length > 0 ? { contextUsageBreakdown } : {}),
+      text: projectedOptions.assistantPrefill
+        ? `${projectedOptions.assistantPrefill}${result.text}`
+        : result.text,
       toolCalls: normalizedToolCalls,
     };
   }
 
-  let text = "";
+  let text = projectedOptions.assistantPrefill ?? "";
   let finishReason = "unknown";
   let usage: ModelUsage = {};
   let providerMetadata: Record<string, unknown> | undefined;

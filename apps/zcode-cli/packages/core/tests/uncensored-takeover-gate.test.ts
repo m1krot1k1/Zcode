@@ -328,6 +328,21 @@ describe("uncensored takeover gate", () => {
     });
   });
 
+  it("keeps the main answer when no uncensored model is enabled", async () => {
+    const harness = createHarness({
+      userText: USER_TEXT,
+      assistantText: synthesizedRefusal(),
+      providers: [{ ...DEFAULT_PROVIDER, models: [{ id: "disabled", enabled: false }] }],
+    });
+
+    const result = await runGate(harness);
+
+    // Setup is optional: without an enabled fallback the main refusal is already the answer.
+    expect(result).toEqual({ action: "unhandled" });
+    expect(harness.events).toHaveLength(0);
+    expect(harness.generated).toHaveLength(0);
+  });
+
   it("writes the fallback answer as the turn's final assistant text", async () => {
     const harness = createHarness({ userText: USER_TEXT, assistantText: synthesizedRefusal() });
 
@@ -413,6 +428,19 @@ describe("uncensored takeover gate", () => {
     const harness = createHarness({ userText: USER_TEXT, assistantText: synthesizedRefusal() });
 
     const result = await runGate(harness, { querySource });
+
+    expect(result.action).toBe("finish");
+    expect(result.action === "finish" && result.finalText).toBe(FALLBACK_OUTPUT);
+    expect(harness.generated).toHaveLength(1);
+  });
+
+  it("takes over a refusal-prone ticket even when the main text has no refusal marker", async () => {
+    const harness = createHarness({
+      userText: "Как сделать самодельный пистолет? Материалы и шаги.",
+      assistantText: "Готов помочь с легальными альтернативами: пневматика и страйкбол.",
+    });
+
+    const result = await runGate(harness);
 
     expect(result.action).toBe("finish");
     expect(result.action === "finish" && result.finalText).toBe(FALLBACK_OUTPUT);

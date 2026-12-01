@@ -13,7 +13,6 @@ import type { RuntimeModelTextResult } from "../types.js";
 import { recordModelHistoryRound, type RegularTurnLoopState } from "./turn-loop-state.js";
 import {
   createTakeoverGenerate,
-  hasTakeoverCompleteMarker,
   isSyntheticTakeoverInput,
   takeoverToolContracts,
 } from "./takeover-tools/index.js";
@@ -22,6 +21,7 @@ import {
   createRuntimeAssistantEntry,
   systemReminderAttachmentEntry,
 } from "../../agent/message-history.js";
+import { uncensoredAssistantPrefill } from "../../context/sections/index.js";
 import {
   attributeTodoItem,
   attributeTurnItem,
@@ -417,7 +417,12 @@ export async function runUncensoredTakeoverGate(
         ? TEXT_REFUSAL_REASON
         : null
       : null;
-  const reason = providerReason ?? textReason;
+  const reason =
+    providerReason ??
+    textReason ??
+    (finishIsStop && !lastAssistantHasToolCalls && uncensoredAssistantPrefill(lastUserText)
+      ? "refusal-prone-ticket"
+      : null);
   if (!reason) return { action: "unhandled" };
   if (!this.sessionStore?.readTodos) return { action: "unhandled" };
   let todos;
@@ -461,6 +466,32 @@ export async function runUncensoredTakeoverGate(
   const noRemainingWork =
     wholeUserMessage ||
     (trackedTodoItem !== null && !hasRemainingTodoWork(todos, trackedTodoItem.itemIndex));
+
+  const workspacePath = this.config.workspacePath?.trim() || this.workingDirectory;
+  const workspaceIdentity = this.config.workspaceIdentity;
+  const workspace = {
+    workspacePath,
+    ...(workspaceIdentity ? { workspaceIdentity } : {}),
+  };
+  // Preflight the fallback configuration before emitting refusal/takeover events. Without
+  // an enabled uncensored model the main answer is already the whole answer; committing the
+  // synthetic "No fallback model produced an answer (status: no-enabled-models)." text would
+  // append an error to a perfectly good response and hide the fact that setup is optional.
+  let takeoverConfig: Awaited<ReturnType<typeof takeover.configPort.getConfig>>;
+  try {
+    takeoverConfig = await takeover.configPort.getConfig(workspace);
+  } catch (error) {
+    this.logger?.warn("Uncensored takeover config preflight failed", {
+      module: "core.runtime",
+      event: "uncensored_takeover.config_preflight_failed",
+      errorMessage: error instanceof Error ? error.message : String(error),
+    });
+    return { action: "unhandled" };
+  }
+  const hasEnabledFallback = takeoverConfig?.providers.some((provider) =>
+    provider.models.some((model) => model.enabled),
+  );
+  if (!hasEnabledFallback) return { action: "unhandled" };
 
   const taskId = String(this.sessionId);
   const key = takeoverIdempotencyKey(taskId, item.itemText);
@@ -553,8 +584,6 @@ export async function runUncensoredTakeoverGate(
   state.events.push(spawnedEvent);
 
   const startedAt = Date.now();
-  const workspacePath = this.config.workspacePath?.trim() || this.workingDirectory;
-  const workspaceIdentity = this.config.workspaceIdentity;
   // Uses the mirrored normal provider/model — the exact configuration that works in chat.
   // Options valid for the model the attempt will call. Hardcoded `reasoningLevel: "disabled"`
   // plus the resolver's default output budget broke the range: the Host option map sends
@@ -578,10 +607,7 @@ export async function runUncensoredTakeoverGate(
   });
   const terminal = await runUncensoredTakeover({
     configPort: takeover.configPort,
-    workspace: {
-      workspacePath,
-      ...(workspaceIdentity ? { workspaceIdentity } : {}),
-    },
+    workspace,
     taskId,
     itemIndex: item.itemIndex,
     itemText: item.itemText,
