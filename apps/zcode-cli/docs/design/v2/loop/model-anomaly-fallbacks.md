@@ -138,6 +138,22 @@ runtime 维护一个按单个 turn 生命周期存在的 repeated-tool-call stre
 | context overflow | 尝试 auto compact；compact 成功后继续 | compact 失败后是 |
 | tool output 过大 | 截断并保留 artifact/ref | 否 |
 | tool timeout / user cancel | 生成 aborted/timeout tool result 或 turn cancel | 取决于工具契约 |
+| 模型文本拒绝（stop + 无 tool calls） | 首步 refusal-prone ticket：seed 重试；仍拒绝则按同 provider 更强 reasoning 兄弟模型重试（见 5.1） | 否 |
+| provider finish reason `refusal`/`content-filter` | uncensored takeover gate（模块 `runtime/uncensored-takeover`） | 否 |
+
+### 5.1 拒绝重试模型选择（refusal retry ladder）
+
+拒绝后的第二次模型请求不使用硬编码模型名。选择规则（`selectRefusalRetryModel`，core `runtime/methods/refusal-retry-ladder.ts`）：
+
+1. **同 provider**：候选只来自当前模型所在 provider 的 registry 视图（`RuntimeModelFactsPort.modelIds`），不跨 provider，避免丢失 auth/quota 上下文。
+2. **DECLARED facts，不是 Model 实例**：候选的 `optionSpecs.reasoningLevel.values` 从 registry 读取；`modelFactory` 会先校验 selection 并要求 reasoningLevel，构建 Model 来「查询能力」是验证循环。
+3. **推理能力高于当前模型**：`values` 中排除 `disabled/none/off/minimal` 后取最后一项的语义强度（low < medium < high < max）；候选必须严格高于当前模型。同级或更弱的模型会重复同样的拒绝并浪费回答预算。
+4. **确定性排序**：strength 降序，平局按 modelId 字典序。
+5. **无候选 → 不重试**：返回 `null`，重试请求保持当前模型（与既有同模型重试行为一致）；后续兜底交给 uncensored takeover gate。
+
+重试请求本身：`[system: NO_DEFAULT_REFUSAL_SECTION, user: 重问+seed 指令, assistant: prefill seed]`，不带历史、不带工具，`maxOutputTokens` 固定 4096。重试结果再次拒绝时保留第一次结果，不递归重试。
+
+验收测试：`tests/refusal-retry-ladder.test.ts`（选择规则 5 例）、`tests/runtime-model-anomaly.test.ts`（集成：flash 拒绝 → 更强兄弟模型回答）。
 
 ---
 

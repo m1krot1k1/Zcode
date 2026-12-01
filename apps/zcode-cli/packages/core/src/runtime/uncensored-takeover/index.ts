@@ -66,5 +66,16 @@ export {
 } from "./durable-entry.js";
 export { attemptTakeoverModel, defaultTakeoverFetch, type TakeoverAttemptOutcome } from "./http.js";
 export { runUncensoredTakeover } from "./orchestrator.js";
+export {
+  rankRefusalRetryCandidates,
+  selectRefusalRetryModel,
+  type RefusalRetryCandidate,
+} from "./refusal-retry-ladder.js";
+export {
+  isRefusedModelAnswer,
+  retryRefusedAnswerIfRefused,
+  retryRefusedPrefillAnswer,
+  REFUSAL_RETRY_MAX_OUTPUT_TOKENS,
+} from "./turn-refusal-retry.js";
 export { isModelSelectionError, isToolsRejection } from "./model-facts.js";
 export type { RuntimeModelFactsPort } from "./model-facts.js";

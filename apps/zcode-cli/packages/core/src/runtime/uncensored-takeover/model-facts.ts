@@ -21,6 +21,12 @@ export interface RuntimeModelFactsPort {
    * an absent fact never proves the capability is missing.
    */
   supportsToolCall(selection: ModelSelection): boolean | undefined;
+  /**
+   * Model ids known to the registry for one provider; `undefined` when this port
+   * cannot enumerate (older host). Used by the refusal retry ladder to pick a
+   * stronger sibling model instead of a hardcoded name.
+   */
+  modelIds?(providerId: ModelSelection["providerId"]): readonly string[] | undefined;
 }
 
 /**

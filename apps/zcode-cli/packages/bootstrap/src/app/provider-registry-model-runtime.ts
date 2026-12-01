@@ -38,6 +38,12 @@ export function createRegistryModelFactsPort(
       return registry.getModel(selection.providerId, selection.modelId)?.config.properties
         .supportsToolCall;
     },
+    modelIds(providerId) {
+      return registry
+        .getView()
+        .providers.find((provider) => provider.providerId === providerId)
+        ?.models.map((model) => model.modelId);
+    },
   };
 }
 

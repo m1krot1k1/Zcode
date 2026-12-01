@@ -71,7 +71,7 @@ import {
   recordTruncatedToolCallRecovery,
 } from "./turn-output-token-continuation.js";
 import { synthesizeTruncatedToolCallSettlements } from "../../tool/self-repair/index.js";
-import { detectRefusal, stripRefusalMarker } from "../uncensored-takeover/index.js";
+import { detectRefusal, retryRefusedAnswerIfRefused, stripRefusalMarker } from "../uncensored-takeover/index.js";
 import { recoverModelStepAfterContextExceeded } from "./turn-model-step-compact-recovery.js";
 import { handleOutputTokenLimitOutcome } from "./turn-model-step-output-limit.js";
 import {
@@ -516,6 +516,11 @@ async function runModelBackedTurnStepImpl(
   }
 
   // Refusal protocol: the marker is a machine signal, not content — keep it out of chat.
+  const retriedRefusal = await retryRefusedAnswerIfRefused(this, state, {
+    result, model, assistantMessageId, assistantPrefill,
+    input: state.input, traceContext: modelTraceContext,
+  });
+  if (retriedRefusal) result = retriedRefusal;
   state.modelResponse = stripRefusalMarker(result.text);
   state.modelStepCount += 1;
   state.tokenCount += getModelUsageTotalTokens(result.usage);
