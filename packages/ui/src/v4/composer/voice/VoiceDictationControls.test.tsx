@@ -157,6 +157,22 @@ describe("voice dictation trigger", () => {
     expect(mocks.api.cancel).not.toHaveBeenCalled();
   });
 
+  it("moves the level bars with the microphone input", () => {
+    mocks.setVoiceState({ status: "listening", configured: true, level: 0.2, error: null });
+    const { container, rerender } = render(<VoiceDictationButton />);
+    const heights = () =>
+      Array.from(
+        container.querySelectorAll<HTMLElement>('[data-testid="voice-dot-scope"] > span'),
+      ).map((bar) => bar.style.height);
+    const quiet = heights();
+
+    mocks.setVoiceState({ level: 0.9 });
+    rerender(<VoiceDictationButton />);
+
+    expect(heights()).not.toEqual(quiet);
+    expect(screen.getByTestId("voice-dot-scope").getAttribute("data-level")).toBe("0.900");
+  });
+
   it("stops an active dictation from the same control", () => {
     mocks.setVoiceState({ status: "listening", configured: true, error: null });
 

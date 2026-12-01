@@ -70,7 +70,10 @@ function VoiceDictationButtonImpl({ disabled }: { disabled: boolean }) {
     void api.start();
   };
   return (
-    <div className="flex items-center gap-1" data-testid="voice-dictation-control">
+    <div
+      className={cn("flex items-center gap-1", listening && "text-[var(--color-destructive)]")}
+      data-testid="voice-dictation-control"
+    >
       {listening ? <VoiceDotScope compact stage="recording" level={state.level} /> : null}
       <ControlHintTooltip title={tooltip}>
         <Button
@@ -86,10 +89,11 @@ function VoiceDictationButtonImpl({ disabled }: { disabled: boolean }) {
           aria-disabled={!active}
           disabled={busy || (disabled && !listening)}
           onClick={onClick}
+          style={listening ? { color: "var(--color-destructive)" } : undefined}
           className={cn(
             "group/voice h-7 w-fit justify-center gap-1 rounded-lg px-1.5 py-1.5 text-ui-base",
             "data-[composer-compact=true]:size-7 data-[composer-compact=true]:gap-0 data-[composer-compact=true]:p-0",
-            listening && "text-[var(--color-danger)]",
+            listening && "text-[var(--color-destructive)]",
             !active && !listening && "text-foreground-subtle opacity-70",
           )}
         >
@@ -255,7 +259,7 @@ function VoiceSettingsDialog({ api }: { api: VoiceDictationApi }) {
               </div>
             ) : null}
             {state.error ? (
-              <p className="text-ui-base text-[var(--color-danger)]">
+              <p className="text-ui-base text-[var(--color-destructive)]">
                 {describeVoiceError(intl, state.error)}
               </p>
             ) : null}
