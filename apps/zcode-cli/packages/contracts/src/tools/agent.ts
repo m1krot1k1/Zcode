@@ -239,6 +239,7 @@ const AgentInputObjectSchema = z.object({
   task_graph: AgentTaskGraphSchema.optional().describe(
     "Optional bounded foreground task graph. Every dependency must reference a unique node in the graph; dependencies cannot contain cycles. Do not combine with run_in_background:true or top-level acceptance_criteria.",
   ),
+  budget: AgentTaskGraphNodeBudgetSchema.optional(),
   // 修复依据：Agent 与递归 Task 必须共享精确角色合同，缺省角色会静默落到通用代理。
   subagent_type: z
     .string()
@@ -574,6 +575,8 @@ export const AgentErrorCode = {
   UNKNOWN_AGENT_TYPE: "agent_unknown_type",
   UNRESOLVED_CHILDREN: "agent_unresolved_children",
   CHILD_RUNTIME_FAILED: "agent_child_runtime_failed",
+  /** Final assistant message was empty: a subagent report must not be persisted as completed. */
+  SUBAGENT_EMPTY_REPORT: "agent_subagent_empty_report",
   CAPABILITY_MISSING: "agent_capability_missing",
   CAPABILITY_REQUIRES_ENVIRONMENT: "agent_capability_requires_environment",
 } as const;

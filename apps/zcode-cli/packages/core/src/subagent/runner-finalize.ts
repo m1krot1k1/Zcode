@@ -34,7 +34,11 @@ import {
   traceContextFromRuntimeTask,
   emitSubagentEvent,
 } from "./runner-notifications.js";
-import { withoutRuntimeMessageState } from "./runner-task-runtime.js";
+import {
+  isSubagentLimitError,
+  readSubagentPartialReport,
+  withoutRuntimeMessageState,
+} from "./runner-task-runtime.js";
 
 export async function finalizeBackgroundCompletion(
   options: ExploreSubagentPortOptions,
@@ -164,7 +168,14 @@ export async function finalizeBackgroundFailure(
   // background runner 收到的通常是 Turn failure wrapper，直接读 message
   // 会把 provider 的 429 原文替换成通用的 “Turn execution failed”；这里只选择
   // wrapper 下的根因 message，不压缩空白或截断 provider 原文。
-  const errorMessage = error instanceof Error ? selectExecutionErrorMessage(error) : String(error);
+  const baseErrorMessage =
+    error instanceof Error ? selectExecutionErrorMessage(error) : String(error);
+  const partialReport = isSubagentLimitError(error)
+    ? await readSubagentPartialReport(lifecycle, options)
+    : undefined;
+  const errorMessage = partialReport
+    ? `${baseErrorMessage}\n\nPartial report:\n${partialReport}`
+    : baseErrorMessage;
   const completedAt = new Date();
   const totalDurationMs = Date.now() - lifecycle.startedAt;
   await writeFailedAgentArtifacts(lifecycle, request, errorMessage);

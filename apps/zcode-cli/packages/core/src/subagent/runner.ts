@@ -26,6 +26,7 @@ import {
   BACKGROUND_AGENT_STOPPED_STATE,
 } from "./runner-types.js";
 import {
+  applyDefaultSubagentExecutionBudget,
   normalizeAutoBackgroundMs,
   resolveAgentProfileForRequest,
   toSubagentExecutionRequest,
@@ -42,7 +43,13 @@ async function launchSubagent(
   launchOptions?: SubagentLaunchOptions,
 ): Promise<AgentOutput> {
   const { profile, request } = resolveAgentProfileForRequest(ctx.getProfiles(), rawRequest);
+  // Прямой Agent/Task не имеет schema-defaults task_graph: без этого дефолта ребёнок
+  // мог работать без token/wall-бюджета (ARTEX: 7,1M токенов и 14 минут на ветку).
   const executionRequest = toSubagentExecutionRequest(request);
+  const budgetedRequest = {
+    ...executionRequest,
+    budget: applyDefaultSubagentExecutionBudget(executionRequest.budget),
+  };
   const allowBackground = launchOptions?.allowBackground !== false;
   if (rawRequest.runInBackground === true && !allowBackground) {
     // 原因: turn-scoped runtime закрывается сразу после отчёта и отменяет детей;
@@ -79,13 +86,13 @@ async function launchSubagent(
         },
       );
     }
-    return port.start(executionRequest, {
+    return port.start(budgetedRequest, {
       signal: launchOptions?.signal,
       ...(launchOptions?.model ? { model: launchOptions.model } : {}),
       ...(launchOptions?.modelOverride ? { modelOverride: launchOptions.modelOverride } : {}),
     });
   }
-  return port.run(executionRequest, launchOptions);
+  return port.run(budgetedRequest, launchOptions);
 }
 
 export function createExploreSubagentPort(options: ExploreSubagentPortOptions): SubagentPort {

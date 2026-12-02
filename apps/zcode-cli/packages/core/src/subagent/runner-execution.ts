@@ -20,6 +20,7 @@ import {
 } from "../runtime-task/registry.js";
 import type { ExploreSubagentPortOptions, SubagentLifecycle, CompletedAgentRun } from "./runner-types.js";
 import { resolveAllowedTools } from "./runner-admission.js";
+import { isDelegationRouterAgentType } from "./profile.js";
 import { aggregateModelUsage, resolveSubagentToolUseCount } from "./runner-artifacts.js";
 import {
   finalizeBackgroundCompletion,
@@ -42,6 +43,31 @@ import {
  * оставаться совместимым по смыслу. Явный `inactivityTimeoutMs: 0` отключает watchdog.
  */
 export const DEFAULT_SUBAGENT_INACTIVITY_TIMEOUT_MS = 600_000;
+
+/**
+ * Терминальный контракт субагента: пустой финальный текст — не отчёт. Вынесено
+ * отдельной функцией, чтобы foreground/background и unit-тесты использовали один
+ * предикат, а не расходились в трактовке пустой строки.
+ */
+export function assertSubagentFinalReport(
+  response: string,
+  details: { agentId: string; agentType: string; parentToolCallId: string },
+): void {
+  if (response.trim().length > 0) return;
+  throw createCoreError(
+    CoreErrorType.ToolExecutionFailed,
+    "Subagent returned an empty final report; the task is not complete.",
+    {
+      context: {
+        code: AgentErrorCode.SUBAGENT_EMPTY_REPORT,
+        agentId: details.agentId,
+        agentType: details.agentType,
+        parentToolCallId: details.parentToolCallId,
+      },
+      recoverable: true,
+    },
+  );
+}
 
 export async function runAgentToCompletion(
   options: ExploreSubagentPortOptions,
@@ -138,6 +164,14 @@ export async function runAgentToCompletion(
   // вызывает его после persist. Уровень берём из результата как fallback.
   if (!resolvedReasoningLevel) resolvedReasoningLevel = childResult.reasoningLevel;
   await notifySessionReady();
+  // 根因: пустой финальный assistant-text раньше сохранялся как completed (реальная
+  // сессия ARTEX: пустой отчёт с 0 tool_uses). Отчёт — единственный возврат ребёнка;
+  // без него работа не доказана, поэтому задача обязана уйти в failed.
+  assertSubagentFinalReport(childResult.response, {
+    agentId: lifecycle.agentId,
+    agentType: request.agentType,
+    parentToolCallId: request.parentToolCallId,
+  });
 
   let evidenceEvents: SessionEvent[] = [];
   if (evidenceCursor !== undefined && options.getChildEventsAfter) {
@@ -169,6 +203,7 @@ export async function runAgentToCompletion(
     toolUses: totalToolUseCount,
     ...(totalTokens === undefined ? {} : { tokens: totalTokens }),
     claims: collectWorkResultClaims(registry, registry.get(lifecycle.agentId)),
+    requireHandoffStatus: isDelegationRouterAgentType(request.agentType),
   });
   // Причина: presentation — пользовательский конверт, который формирует только start.
   // Worker-роли и DAG-узлы (internalSwarmNodeID) не парсятся, даже если блок попал в текст.

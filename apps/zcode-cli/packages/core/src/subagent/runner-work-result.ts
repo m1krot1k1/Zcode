@@ -268,6 +268,8 @@ export interface WorkResultDerivationInput {
   tokens?: number;
   claims?: readonly WorkResultClaimEntry[];
   fallbackStatus?: WorkResultStatus;
+  /** Router-роли (start/orchestrator) обязаны вернуть явный handoff status. */
+  requireHandoffStatus?: boolean;
 }
 
 interface ScheduledToolFact {
@@ -415,19 +417,30 @@ export function deriveWorkResult(input: WorkResultDerivationInput): WorkResult {
 
   const facts = collectToolFacts(input.events);
   const trimmedText = input.text.trim();
+  const empty = trimmedText.length === 0;
   const summary =
-    trimmedText.length === 0
+    empty
       ? "(no textual summary)"
       : trimmedText.length > WORK_RESULT_SUMMARY_MAX_CHARS
         ? `${trimmedText.slice(0, WORK_RESULT_SUMMARY_MAX_CHARS - 1)}…`
         : trimmedText;
+  const handoffStatusMissing =
+    input.requireHandoffStatus === true &&
+    !empty &&
+    !/\bstatus\s*[:=]\s*(?:completed|partial|blocked|failed)\b/iu.test(trimmedText);
+  const status =
+    input.fallbackStatus ?? (empty ? "failed" : handoffStatusMissing ? "partial" : "completed");
   return boundWorkResult({
-    status: input.fallbackStatus ?? "completed",
+    status,
     summary,
     files: deriveFilesFromToolFacts(facts.scheduled),
     evidence: deriveEvidenceFromToolFacts(facts.scheduled, facts.outcomes),
     tests: deriveTestsFromToolFacts(facts.scheduled, facts.outcomes),
-    unresolved: [],
+    unresolved: empty
+      ? ["no textual summary"]
+      : handoffStatusMissing
+        ? ["handoff status missing"]
+        : [],
     claims: [...(input.claims ?? [])],
     ...(input.durationMs === undefined && input.toolUses === undefined && input.tokens === undefined
       ? {}

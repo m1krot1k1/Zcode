@@ -137,7 +137,7 @@ export function createSubagentTaskDeadline(input: {
  * через единственный публичный reader и возвращаем partial report, не меняя
  * канонический registry status/error. Любая ошибка чтения — only canonical message.
  */
-async function readSubagentDeadlinePartialReport(
+export async function readSubagentPartialReport(
   lifecycle: Pick<SubagentLifecycle, "agentId" | "childSessionId" | "runTraceContext">,
   options: ExploreSubagentPortOptions,
 ): Promise<string | undefined> {
@@ -171,6 +171,45 @@ function formatSubagentDeadlineFailureMessage(partialReport: string | undefined)
   if (!partialReport) return SUBAGENT_TASK_DEADLINE_ERROR_MESSAGE;
   return `${SUBAGENT_TASK_DEADLINE_ERROR_MESSAGE}\n\nPartial report:\n${partialReport}`;
 }
+
+/**
+ * Ограниченный, но не успешный terminal: max-turns/budget. Нужен, чтобы failure-path
+ * приложил partial report и родитель не начинал работу заново с нуля.
+ */
+export function isSubagentLimitError(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  const pending: unknown[] = [error];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (current === undefined || current === null || seen.has(current)) continue;
+    seen.add(current);
+    if (typeof current === "string") {
+      if (LIMIT_ERROR_PATTERN.test(current)) return true;
+      continue;
+    }
+    if (typeof current !== "object") continue;
+    const record = current as Record<string, unknown>;
+    if (record.resultType === "error_max_turns") return true;
+    const context = record.context;
+    if (
+      context !== null &&
+      typeof context === "object" &&
+      (context as Record<string, unknown>).resultType === "error_max_turns"
+    ) {
+      return true;
+    }
+    const name = typeof record.name === "string" ? record.name : "";
+    const message = typeof record.message === "string" ? record.message : "";
+    if (LIMIT_ERROR_PATTERN.test(`${name} ${message}`)) return true;
+    if (record.cause !== undefined) pending.push(record.cause);
+    if (record.reason !== undefined) pending.push(record.reason);
+    if (record.error !== undefined) pending.push(record.error);
+  }
+  return false;
+}
+
+const LIMIT_ERROR_PATTERN =
+  /error_max_turns|max[ _-]?turns|turn limit|BUDGET_EXHAUSTED|budget (?:was )?exhausted|wall[- ]?time budget|input token budget/iu;
 
 async function failSubagentTaskOnDeadline(input: {
   lifecycle: SubagentLifecycle;
@@ -218,7 +257,7 @@ async function failSubagentTaskOnDeadline(input: {
   }
   // Partial читается до terminal transition: registry остаётся на канонической строке,
   // а расширенное сообщение уходит только в abort reason, artifacts и stopped payload.
-  const partialReport = await readSubagentDeadlinePartialReport(lifecycle, options);
+  const partialReport = await readSubagentPartialReport(lifecycle, options);
   const failureMessage = formatSubagentDeadlineFailureMessage(partialReport);
   const abortError =
     failureMessage === SUBAGENT_TASK_DEADLINE_ERROR_MESSAGE

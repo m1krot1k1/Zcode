@@ -23,14 +23,9 @@ import {
   matchAgentTypeInCatalog,
   resolveAgentBackgroundPolicy,
 } from "../../subagent/profile.js";
+import { toSubagentExecutionBudget } from "../../subagent/runner-admission.js";
 
-const MAX_AGENT_MODEL_BYTES = 120_000;
-
-/**
- * Жёсткий preflight перед спавном: `requires` объявляет уже установленные
- * capability. SkillInstall обслуживает только публичный skills.sh; plugin-owned
- * skills нужно устанавливать как plugin через InstallCapability с approval.
- */
+/** Spawn preflight: `requires` capabilities must already be installed. */
 export async function assertRequiredCapabilities(
   requires: readonly string[] | undefined,
   context: Pick<
@@ -741,6 +736,7 @@ const agentHandler: ToolHandler = async (input, context) => {
       agentType,
       description: parsed.description,
       prompt: parsed.prompt,
+      ...(parsed.budget ? { budget: toSubagentExecutionBudget(parsed.budget) } : {}),
       ...(parsed.write_paths === undefined ? {} : { writePaths: parsed.write_paths }),
       ...(parsed.acceptance_criteria === undefined
         ? {}
@@ -764,7 +760,7 @@ export const agentToolEntry: ToolEntry = {
     readOnly: true,
     destructive: false,
     concurrentSafe: true,
-    maxOutputBytes: MAX_AGENT_MODEL_BYTES,
+    maxOutputBytes: 120_000,
     sideEffectScope: "session",
     riskLevel: "low",
     needsApproval: false,
@@ -787,11 +783,11 @@ export const agentToolEntry: ToolEntry = {
     denyPriority: "beforeAsk",
   },
   resultBudget: {
-    maxInlineBytes: MAX_AGENT_MODEL_BYTES,
-    maxModelBytes: MAX_AGENT_MODEL_BYTES,
+    maxInlineBytes: 120_000,
+    maxModelBytes: 120_000,
     strategy: "artifact",
     preview: {
-      maxBytes: MAX_AGENT_MODEL_BYTES,
+      maxBytes: 120_000,
       direction: "head",
     },
     artifact: {

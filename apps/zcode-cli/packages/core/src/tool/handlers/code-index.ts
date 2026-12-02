@@ -1,4 +1,10 @@
-import type { JsonSchema, ModelMessageContent } from "@zcode/contracts";
+import {
+  CoreErrorType,
+  createCoreError,
+  isCoreError,
+  type JsonSchema,
+  type ModelMessageContent,
+} from "@zcode/contracts";
 import { zcodeCodeIndexQueryResultSchema } from "@zcode/shared";
 import { z } from "zod";
 import type { ToolEntry, ToolHandler, ToolHandlerFailure } from "../types.js";
@@ -20,19 +26,76 @@ const CodeIndexInputSchema = z.discriminatedUnion("action", [
 // JSON Schema communicates all representable constraints to the model.
 const CodeIndexInputJsonSchema = z.toJSONSchema(CodeIndexInputSchema) as JsonSchema;
 
+const CODE_INDEX_UNAVAILABLE_ERROR_CODE = 41;
+const CODE_INDEX_QUERY_FAILED_ERROR_CODE = 42;
+const CODE_INDEX_CANCELLED_MESSAGE =
+  "CodeIndex request was cancelled; no workspace state was changed.";
+
 function unavailable(): ToolHandlerFailure {
   return {
     result: false,
-    errorCode: 41,
+    errorCode: CODE_INDEX_UNAVAILABLE_ERROR_CODE,
     message: "code_index_unavailable: this Host does not provide the local workspace code index. Continue with regular file search tools.",
   };
+}
+
+// 根因: CodeIndex — ускоритель, а не единственный путь чтения. Раньше исключение порта
+// уходило наружу: executor превращал его в общий internal failure, и субагент (например,
+// evaluator) получал сырой текст без подсказки, что можно продолжить Grep/Glob/Read.
+// Возвращаем ожидаемый бизнес-отказ, чтобы turn оставался работоспособным.
+function queryFailed(error: unknown): ToolHandlerFailure {
+  return {
+    result: false,
+    errorCode: CODE_INDEX_QUERY_FAILED_ERROR_CODE,
+    message: `code_index_query_failed: ${safeFailureReason(error)}. Continue with regular file search tools (Grep/Glob/Read).`,
+  };
+}
+
+// В модель попадает только стабильный класс ошибки: message порта может содержать
+// внутренние пути, ответы провайдера или секреты, а stack — детали реализации.
+function safeFailureReason(error: unknown): string {
+  if (isCoreError(error)) {
+    return /^[a-z][a-z0-9_]{0,63}$/u.test(error.type) ? error.type : "unknown_error";
+  }
+  if (error instanceof Error) {
+    const name = error.name.trim();
+    if (/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/u.test(name)) return name;
+  }
+  return "unknown_error";
+}
+
+function isCancellationError(error: unknown): boolean {
+  if (isCoreError(error) && error.type === CoreErrorType.ToolCancelled) return true;
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { name?: unknown }).name === "AbortError"
+  );
+}
+
+// Отмена (turn stop, закрытие сессии, таймаут) — не сбой индекса. Executor сам различает
+// aborted signal и ToolCancelled (call-runner.ts:747); обёртка в общий failure выдала бы
+// модели ложную подсказку «продолжай через Grep» после остановки.
+function rethrowIfCancelled(error: unknown, signal: AbortSignal): void {
+  if (signal.aborted || isCancellationError(error)) throw error;
 }
 
 const codeIndexHandler: ToolHandler = async (input, context) => {
   const query = CodeIndexInputSchema.parse(input);
   const port = context.codeIntelligencePort;
   if (!port) return unavailable();
-  return port.query(query, { signal: context.abortSignal, trace: context.traceContext });
+  if (context.abortSignal.aborted) {
+    throw createCoreError(CoreErrorType.ToolCancelled, CODE_INDEX_CANCELLED_MESSAGE, {
+      context: { toolCallId: context.toolCallId, toolName: "CodeIndex" },
+      recoverable: true,
+    });
+  }
+  try {
+    return await port.query(query, { signal: context.abortSignal, trace: context.traceContext });
+  } catch (error) {
+    rethrowIfCancelled(error, context.abortSignal);
+    return queryFailed(error);
+  }
 };
 
 function formatCodeIndexResult(output: unknown): ModelMessageContent {

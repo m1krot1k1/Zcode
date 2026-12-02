@@ -9,6 +9,7 @@ import {
   isCoreError,
   type PrismHostEvidenceReceipt,
   type SessionEvent,
+  type SubagentExecutionBudget,
   type SubagentLaunchRequest,
   type SubagentRunRequest,
   type TraceContext,
@@ -430,6 +431,46 @@ function normalizeAgentTypeForMatch(agentType: string): string | undefined {
 export function toSubagentExecutionRequest(request: SubagentLaunchRequest): SubagentRunRequest {
   const { runInBackground: _runInBackground, ...executionRequest } = request;
   return executionRequest;
+}
+
+/**
+ * Default input-token ceiling прямого Agent/Task запуска.
+ * task_graph узлы сохраняют свои schema-defaults и не используют эти константы.
+ */
+export const DEFAULT_DIRECT_SUBAGENT_MAX_INPUT_TOKENS = 400_000;
+
+/** Default wall-clock ceiling прямого Agent/Task запуска: 15 минут. */
+export const DEFAULT_DIRECT_SUBAGENT_MAX_WALL_TIME_MS = 900_000;
+
+/**
+ * Конвертация snake_case budget из tool input в runtime-контракт.
+ * Один владелец маппинга: и прямые запуски, и task_graph узлы используют эту функцию.
+ */
+export function toSubagentExecutionBudget(budget: {
+  max_turns?: number;
+  max_input_tokens?: number;
+  max_wall_time_ms?: number;
+}): SubagentExecutionBudget {
+  return {
+    ...(budget.max_turns === undefined ? {} : { maxTurns: budget.max_turns }),
+    ...(budget.max_input_tokens === undefined ? {} : { maxInputTokens: budget.max_input_tokens }),
+    ...(budget.max_wall_time_ms === undefined ? {} : { maxWallTimeMs: budget.max_wall_time_ms }),
+  };
+}
+
+/**
+ * Причина: прямой Agent/Task без бюджет-полей мог работать без ограничения по токенам и
+ * wall-time, пока task_graph узлы имели default budget. Здесь дополняем только эти два
+ * измерения. maxTurns не подставляем: его владелец — профиль/конфиг (max-turns-limit spec).
+ */
+export function applyDefaultSubagentExecutionBudget(
+  budget: SubagentExecutionBudget | undefined,
+): SubagentExecutionBudget {
+  return {
+    ...(budget?.maxTurns === undefined ? {} : { maxTurns: budget.maxTurns }),
+    maxInputTokens: budget?.maxInputTokens ?? DEFAULT_DIRECT_SUBAGENT_MAX_INPUT_TOKENS,
+    maxWallTimeMs: budget?.maxWallTimeMs ?? DEFAULT_DIRECT_SUBAGENT_MAX_WALL_TIME_MS,
+  };
 }
 
 /**

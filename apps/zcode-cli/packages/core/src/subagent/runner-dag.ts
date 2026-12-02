@@ -4,7 +4,6 @@ import {
   AgentTaskGraphSchema,
   type AgentCompletedOutput,
   type AgentOutput,
-  type SubagentExecutionBudget,
   type SubagentRunOptions,
   type SubagentTaskDagRequest,
   type SwarmNodeResult,
@@ -31,7 +30,11 @@ import {
   utf8ByteLength,
 } from "./runner-bounded-text.js";
 import { resolveActualMaxParallel } from "./runner-parallel.js";
-import { readSubagentAdmissionReason, resolveAgentProfileForRequest } from "./runner-admission.js";
+import {
+  readSubagentAdmissionReason,
+  resolveAgentProfileForRequest,
+  toSubagentExecutionBudget,
+} from "./runner-admission.js";
 import {
   aggregateWorkResults,
   boundWorkResult,
@@ -756,13 +759,3 @@ export async function runSubagentTaskDag(
   );
 }
 
-function toSubagentExecutionBudget(
-  budget: SubagentTaskDagRequest["nodes"][number]["budget"],
-): SubagentExecutionBudget | undefined {
-  if (!budget) return undefined;
-  return {
-    ...(budget.max_turns === undefined ? {} : { maxTurns: budget.max_turns }),
-    ...(budget.max_input_tokens === undefined ? {} : { maxInputTokens: budget.max_input_tokens }),
-    ...(budget.max_wall_time_ms === undefined ? {} : { maxWallTimeMs: budget.max_wall_time_ms }),
-  };
-}

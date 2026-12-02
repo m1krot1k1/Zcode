@@ -60,6 +60,8 @@ import {
   createSubagentLifecycle,
   createSubagentTaskAbortController,
   createSubagentTaskDeadline,
+  isSubagentLimitError,
+  readSubagentPartialReport,
   withoutRuntimeMessageState,
 } from "./runner-task-runtime.js";
 
@@ -571,7 +573,15 @@ export async function runExploreSubagent(
     const totalDurationMs = Date.now() - lifecycle.startedAt;
     // 根因：前台子代理收到 Turn failure wrapper，因此 message 可能只有通用文案；依据：
     // 后台 settlement 已从 cause 链选择原始错误，任务注册表应保留同一诊断原因。
-    const errorMessage = selectExecutionErrorMessage(error);
+    // max-turns/budget — не повод терять уже собранный отчёт: прикладываем bounded
+    // partial report к failed-артефакту и к ошибке родителя.
+    const baseErrorMessage = selectExecutionErrorMessage(error);
+    const partialReport = isSubagentLimitError(error)
+      ? await readSubagentPartialReport(lifecycle, ctx.options)
+      : undefined;
+    const errorMessage = partialReport
+      ? `${baseErrorMessage}\n\nPartial report:\n${partialReport}`
+      : baseErrorMessage;
     // Bug 原因: параллельный deadline/Stop finalizer мог уже записать terminal сразу после
     // проверки выше. 修复依据: если финализацией владеет этот же run (например, persist
     // после completion), продолжаем его failure-ветку; чужой владелец не перезаписывается.
