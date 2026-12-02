@@ -4,6 +4,7 @@ import type { IServiceAccessor } from "@zcode/services";
 import { Button } from "@/components/ui/button.js";
 import { usePromptEnhancer } from "@/hooks/usePromptEnhancer.js";
 import { useOptionalServices } from "@/hooks/useServices.js";
+import { useSettings } from "@/hooks/useSettingService.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { SYSTEM_PROMPT_ENHANCE_TARGET, isEnhancePromptEnabled } from "./contract.js";
 
@@ -39,6 +40,8 @@ export function SystemPromptEnhanceAction({
   const { intl } = useZCodeIntl();
   const ambientServices = useOptionalServices();
   const service = services?.promptEnhancerService ?? ambientServices?.promptEnhancerService;
+  const { settings } = useSettings({ services: services ?? ambientServices ?? undefined });
+  const enhancerSettings = settings?.promptEnhancerSettings;
   const enhancer = usePromptEnhancer({
     promptEnhancerService: service ?? {
       enhance: () => Promise.reject(new Error("prompt enhancer is unavailable")),
@@ -48,7 +51,7 @@ export function SystemPromptEnhanceAction({
     workspacePath,
     ...(workspaceIdentity ? { workspaceIdentity } : {}),
     target: SYSTEM_PROMPT_ENHANCE_TARGET.target,
-    style: SYSTEM_PROMPT_ENHANCE_TARGET.style,
+    style: enhancerSettings?.style ?? SYSTEM_PROMPT_ENHANCE_TARGET.style,
   });
 
   const handleEnhance = useCallback(async () => {
@@ -60,7 +63,7 @@ export function SystemPromptEnhanceAction({
     enhancer.reset();
   }, [draftText, enhancer, onApply]);
 
-  if (!service) return null;
+  if (!service || enhancerSettings?.enabled === false) return null;
 
   const enabled = !disabled && isEnhancePromptEnabled(draftText, SYSTEM_PROMPT_ENHANCE_TARGET);
 

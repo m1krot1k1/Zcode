@@ -1012,9 +1012,11 @@ export async function setupComputerUseRuntime({ globals }) {
       typeof state.app?.bundle_id === "string" && state.app.bundle_id.trim()
         ? state.app.bundle_id
         : undefined;
+    const requestedWindow = appRef?.window_id;
+    const hasRequestedWindow = typeof requestedWindow === "number" || typeof requestedWindow === "string";
     if (resolvedPid !== undefined || resolvedBundleId !== undefined) {
       const boundWindowId =
-        typeof appRef?.window_id === "number" ? { window_id: appRef.window_id } : {};
+        hasRequestedWindow ? { window_id: requestedWindow } : {};
       appRef = {
         ...(resolvedPid !== undefined ? { pid: resolvedPid } : {}),
         ...(resolvedBundleId !== undefined ? { bundle_id: resolvedBundleId } : {}),
@@ -1029,7 +1031,7 @@ export async function setupComputerUseRuntime({ globals }) {
     // （objectRef 直接透传，见上面的 direct），走那条路时 windowId 恒为 undefined，
     // 于是这道 fail-closed 被整个跳过：Helper 静默降级到最前窗口、只回一句 note，
     // 模型在错窗口上继续操作。两种钉法必须同一套校验。
-    const boundWindow = typeof appRef?.window_id === "number" ? appRef.window_id : windowId;
+    const boundWindow = hasRequestedWindow ? requestedWindow : windowId;
     if (boundWindow !== undefined && state.window?.window_id_fallback === true) {
       // 现状会静默降级到最前窗口并只回一句 note，模型极易读漏后在错窗口上继续操作。
       throw new ComputerUseError(

@@ -13,6 +13,7 @@ const enhancer = vi.hoisted(() => ({
 }));
 
 const usePromptEnhancerMock = vi.hoisted(() => vi.fn());
+const useSettingsMock = vi.hoisted(() => vi.fn());
 
 const optionalServices = vi.hoisted(() => ({
   current: { promptEnhancerService: {} } as { promptEnhancerService?: unknown } | undefined,
@@ -23,6 +24,9 @@ vi.mock("@/hooks/useServices.js", () => ({
 }));
 vi.mock("@/hooks/usePromptEnhancer.js", () => ({
   usePromptEnhancer: usePromptEnhancerMock,
+}));
+vi.mock("@/hooks/useSettingService.js", () => ({
+  useSettings: useSettingsMock,
 }));
 vi.mock("@/i18n/IntlProvider.js", () => ({
   useZCodeIntl: () => ({
@@ -61,6 +65,7 @@ function renderAction(onApply = vi.fn()) {
 
 beforeEach(() => {
   usePromptEnhancerMock.mockReturnValue(enhancer);
+  useSettingsMock.mockReturnValue({ settings: null });
 });
 
 afterEach(() => {
@@ -102,11 +107,32 @@ describe("SystemPromptEnhanceAction", () => {
         promptEnhancerService: targetEnhancer,
         workspacePath: "/srv/app",
         workspaceIdentity: "ssh:prod:/srv/app",
+        style: "structured_engineering",
       }),
     );
     expect(usePromptEnhancerMock).not.toHaveBeenLastCalledWith(
       expect.objectContaining({ promptEnhancerService: ambientEnhancer }),
     );
+  });
+
+  it("uses the saved style and hides the action when enhancement is disabled", () => {
+    useSettingsMock.mockReturnValue({
+      settings: { promptEnhancerSettings: { enabled: true, style: "concise_direct" } },
+    });
+    const onApply = vi.fn();
+    const view = render(
+      <SystemPromptEnhanceAction workspacePath="/repo/zcode" draftText={DRAFT} onApply={onApply} />,
+    );
+    expect(usePromptEnhancerMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ style: "concise_direct" }),
+    );
+    useSettingsMock.mockReturnValue({
+      settings: { promptEnhancerSettings: { enabled: false, style: "concise_direct" } },
+    });
+    view.rerender(
+      <SystemPromptEnhanceAction workspacePath="/repo/zcode" draftText={DRAFT} onApply={onApply} />,
+    );
+    expect(screen.queryByTestId("system-prompt-enhance")).toBeNull();
   });
 
   it("renders nothing when the prompt enhancer service is unavailable", () => {

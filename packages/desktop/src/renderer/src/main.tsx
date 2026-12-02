@@ -224,7 +224,10 @@ function registerRemoteWorkspaceServicePort(params: RemoteWorkspaceServicePortRe
     return;
   }
 
-  const remoteConnection = createMessagePortServiceConnection(params.port);
+  const remoteConnection = createMessagePortServiceConnection(params.port, {
+    // 只对声明 codeIntelligence 的 Source 创建代理；旧 Server 保持缺省，避免首次调用失败。
+    ...(params.codeIntelligence ? { codeIntelligenceService: true } : {}),
+  });
   const remoteServices = remoteConnection.services;
   const services = buildRemoteWorkspaceSessionServicesForRegistration({
     baseServices: baseServicesForRemoteSessions,

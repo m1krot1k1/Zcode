@@ -17,7 +17,8 @@ import { createTestSessionEventStore } from "./test-event-store.js";
 import { MemoryFileSystem } from "./memory-test-utils.js";
 import { createTestAgentRuntime } from "./test-agent-runtime.js";
 import { createTestModelFactory } from "./test-runtime-model.js";
-import { normalizeAgentProfiles } from "../src/subagent/profile.js";
+import { getSwarmAgentProfiles, normalizeAgentProfiles } from "../src/subagent/profile.js";
+import { buildSwarmPlannerPrompt, parseSwarmPlan } from "../src/runtime/methods/turn-swarm-plan.js";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -67,6 +68,39 @@ function createSwarmTestSkillPort(loadedSkillNames: string[]): SkillPort {
 }
 
 describe("swarm planner to real AgentRuntime child sessions", () => {
+  it("shows a valid split example and filters out start when it is the entry role", () => {
+    const profiles = getSwarmAgentProfiles([]);
+    const prompt = buildSwarmPlannerPrompt(
+      "Inspect both fixtures",
+      profiles,
+      undefined,
+      {
+        freeWorkerSlots: 2,
+      },
+      { role: "start" },
+    );
+    const lines = prompt.split("\n");
+    const example = lines.find((line) => line.startsWith('{"decision":"split"'));
+    const availableProfileIds = profiles
+      .filter((profile) => profile.name !== "start")
+      .map((profile) => profile.name);
+
+    expect(lines).toContain(
+      `Use only these exact active agent type IDs: ${JSON.stringify(availableProfileIds)}. Never invent or normalize an ID.`,
+    );
+    const plan = parseSwarmPlan(example ?? "", availableProfileIds);
+    expect(plan).toMatchObject({
+      decision: "split",
+      graph: {
+        nodes: [
+          expect.objectContaining({ write_paths: [] }),
+          expect.objectContaining({ write_paths: [] }),
+        ],
+      },
+    });
+    expect(plan).not.toHaveProperty("graph.max_parallel");
+  });
+
   it("routes an explicit Swarm leaf to the named orchestrator and keeps root synthesis tool-free", async () => {
     const rootSessionId = createSessionId("runtime-swarm-leaf-orchestrator");
     const eventStore = createTestSessionEventStore();
@@ -144,6 +178,7 @@ describe("swarm planner to real AgentRuntime child sessions", () => {
               status: string;
               childAgentTypes?: Record<string, string>;
               childSessionIds?: string[];
+              summary?: string;
             },
         )
         .find((event) => event.status === "completed");
@@ -151,6 +186,7 @@ describe("swarm planner to real AgentRuntime child sessions", () => {
       expect(result).toBeDefined();
       expect(rootSynthesisToolsets).toEqual([[]]);
       expect(completedSwarm?.childSessionIds).toHaveLength(1);
+      expect(completedSwarm?.summary).toContain("Задача для одного исполнителя");
       expect(completedSwarm?.childAgentTypes).toEqual(
         expect.objectContaining({ [completedSwarm?.childSessionIds?.[0] ?? ""]: "orchestrator" }),
       );
@@ -539,7 +575,7 @@ describe("swarm planner to real AgentRuntime child sessions", () => {
                 text: JSON.stringify({
                   decision: "split",
                   graph: {
-                    max_parallel: 2,
+                    max_parallel: 1,
                     nodes: [
                       {
                         id: "alpha",

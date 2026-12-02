@@ -51,10 +51,10 @@ describe("app settings", () => {
     expect(appSettingsSchema.parse(reopened)).toEqual(reopened);
   });
 
-  it("defaults ToolSearch off for fresh settings and upgrades an existing explicit off once", () => {
+  it("defaults ToolSearch to auto and upgrades an existing explicit off once", () => {
     const fresh = appSettingsSchema.parse({});
     expect(fresh).toMatchObject({
-      toolSearchMode: "off",
+      toolSearchMode: "auto",
       toolSearchModeMigrationVersion: 1,
     });
     const migrated = appSettingsSchema.parse({ toolSearchMode: "off" });
@@ -80,6 +80,29 @@ describe("app settings", () => {
     for (const mode of ["native", "invalid", true, null]) {
       expect(appSettingsPatchSchema.safeParse({ toolSearchMode: mode }).success).toBe(false);
     }
+  });
+
+  it("uses the app defaults without replacing saved preferences", () => {
+    expect(appSettingsSchema.parse({})).toMatchObject({
+      proactiveSuggestionsEnabled: true,
+      workspaceBoundary: "allow",
+      promptDepth: "max_reasoning",
+      agentCoreAdvanced: { enableAutoRepairLoop: true },
+      promptEnhancerSettings: { enabled: true, style: "structured_engineering" },
+    });
+    expect(
+      appSettingsSchema.parse({
+        proactiveSuggestionsEnabled: false,
+        workspaceBoundary: "strict",
+        promptDepth: "standard",
+        promptEnhancerSettings: { enabled: false, style: "concise_direct" },
+      }),
+    ).toMatchObject({
+      proactiveSuggestionsEnabled: false,
+      workspaceBoundary: "strict",
+      promptDepth: "standard",
+      promptEnhancerSettings: { enabled: false, style: "concise_direct" },
+    });
   });
 
   it("strips the removed working context ceiling setting from legacy settings", () => {

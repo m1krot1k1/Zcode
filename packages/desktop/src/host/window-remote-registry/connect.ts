@@ -119,6 +119,9 @@ export async function connect<TServices, TCapabilities>(
   try {
     const initialTransitionEpoch = initialEntry.transitionEpoch;
     const readyHandle = await Promise.race([initialEntry.ready, cancellation]);
+    // 能力来自实际物理连接；scoped service port 只转发声明了索引的 Source。
+    const codeIntelligence = ctx.options.resolveCodeIntelligence?.(readyHandle) === true;
+    if (codeIntelligence) session.codeIntelligence = true;
     reusedConnectionTarget ??= readyHandle.reusedConnectionTarget;
     // 加入别人的 connecting entry 也没有使用本次凭据；以最终 owner 的实际目标投影结果。
     if (previousEntry === initialEntry) {
@@ -193,6 +196,7 @@ export async function connect<TServices, TCapabilities>(
         ...(existingWorkspaceOwner.workspacePurpose
           ? { workspacePurpose: existingWorkspaceOwner.workspacePurpose }
           : {}),
+        ...(existingWorkspaceOwner.codeIntelligence ? { codeIntelligence: true } : {}),
         generation: existingWorkspaceOwner.generation,
       };
     }
@@ -206,6 +210,7 @@ export async function connect<TServices, TCapabilities>(
       ...(session.workspacePath ? { workspacePath: session.workspacePath } : {}),
       ...(session.workspaceIdentity ? { workspaceIdentity: session.workspaceIdentity } : {}),
       ...(session.workspacePurpose ? { workspacePurpose: session.workspacePurpose } : {}),
+      ...(session.codeIntelligence ? { codeIntelligence: true } : {}),
       generation: session.generation,
     };
   } catch (error) {

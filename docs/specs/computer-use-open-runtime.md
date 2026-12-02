@@ -67,12 +67,20 @@ node_repl host ── broker socket (in-process) ──> createComputerUseRuntim
 
 | Capability              | macOS                           | Windows               | Linux (X11)             | Linux (Wayland)  |
 | ----------------------- | ------------------------------- | --------------------- | ----------------------- | ---------------- |
-| list apps/windows       | System Events                   | UIAutomation          | wmctrl + AT-SPI         | wmctrl + AT-SPI  |
+| list apps/windows       | System Events                   | UIAutomation          | AT-SPI                  | AT-SPI           |
 | AX tree                 | System Events                   | UIAutomation          | pyatspi                 | pyatspi          |
 | element press/set/focus | System Events                   | UIAutomation patterns | AT-SPI actions          | AT-SPI actions   |
-| pointer/keys            | Swift CGEvent                   | user32 + SendKeys     | xdotool                 | ydotool required |
-| screenshots             | `screencapture`                 | `System.Drawing`      | ImageMagick/grim        | grim             |
-| permissions             | Accessibility, Screen Recording | none                  | AT-SPI/xdotool packages | portal/daemon    |
+| pointer/keys            | Core Graphics and System Events | user32 + SendKeys     | xdotool + wmctrl        | AX actions only  |
+| screenshots             | `screencapture`                 | `System.Drawing`      | ImageMagick             | grim if supported |
+| permissions             | Accessibility, Screen Recording, Automation | foreground activation permitted by Windows | desktop session and distro packages | compositor-controlled |
+
+Wayland sessions with an XWayland `DISPLAY` remain Wayland sessions. The open CUA
+runtime can inspect AT-SPI apps and invoke accessible actions, including on native
+Wayland windows. It does not use a privileged `ydotool` daemon or send X11 global
+input to a Wayland compositor. A supported `grim` capture is informational and
+never advertises actionable window coordinates on Wayland. A permission-granted
+RemoteDesktop portal for raster input would require separate compositor and stream
+integration. Headless sessions report `cua_unavailable`.
 
 The macOS runtime brings the app forward for an observation because System Events
 only exposes windows of the active application. This is visible to the user and is
@@ -89,6 +97,29 @@ the deliberate trade-off for working without a Helper.
 - A stopped session: actions fail until `request_access`.
 
 ## Acceptance scenarios
+
+- Local desktop Host admits the bundled Computer Use SDK on macOS, Windows and
+  Linux when the capability is enabled. The open runtime starts on Windows
+  without a closed Helper recipe. Remote workspaces and standalone Hosts do not
+  get local desktop authority. The bundled `node_repl` remains the only consumer
+  of these launch credentials.
+- The dedicated Computer Use Settings page and its optional composer shortcut
+  are available in local Linux workspaces. macOS permission controls remain
+  macOS-specific. Linux requests report the graphical session and tool or
+  permission failures through the existing SDK errors.
+- macOS pointer dispatch uses the system Core Graphics bridge and the normal
+  Accessibility grant, so installed builds can click, drag and scroll on a
+  machine without Xcode Command Line Tools.
+- A Windows observation and its subsequent actions resolve the same top-level
+  UI Automation window, including when a secondary window was selected. UTF-8
+  PowerShell output and a one-app inventory retain their structured shape.
+- Windows refocuses the selected app window before sending pointer or keyboard
+  input. If Windows denies activation, the operation returns an actionable
+  error before dispatch. Plain text input preserves Unicode and SendKeys
+  metacharacters.
+- Raster-backed input uses the exact last frame of the selected app and window.
+  Missing, stale, and out-of-frame coordinate references are rejected before
+  dispatch. Pixel capture uses temporary files cleaned up after each read.
 
 - `list_apps` returns running foreground apps on every platform.
 - `get_app_state` for an app with a window returns a non-empty tree, `state_id`,

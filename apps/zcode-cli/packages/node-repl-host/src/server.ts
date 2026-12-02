@@ -14,6 +14,13 @@ import {
   type NodeReplRunResult,
 } from "@zcode/core/repl";
 import { createComputerUseRuntime, type ComputerUseRuntime } from "@zcode/zcode-cua";
+import {
+  ZCODE_CUA_BROKER_SOCKET_ENV_KEY,
+  ZCODE_CUA_NODE_REPL_HOST_ENV_KEY,
+  ZCODE_CUA_OFFICIAL_PLUGIN_ID,
+  ZCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY,
+  ZCODE_PLUGIN_ID_ENV_KEY,
+} from "@zcode/shared";
 import { z } from "zod";
 import { createBrowserBridgeGlobals, type ActiveNodeReplCall } from "./browser-bridge.js";
 import {
@@ -371,8 +378,14 @@ if (!isMainThread && isWorkerCallData(workerData)) {
 export function captureComputerUseRuntimeFromEnvironment(
   env: NodeJS.ProcessEnv = process.env,
 ): ComputerUseRuntime | undefined {
-  const socketPath = env.ZCODE_CUA_PERMISSION_BROKER_SOCKET?.trim();
-  if (!socketPath) return undefined;
+  const socketPath = env[ZCODE_CUA_BROKER_SOCKET_ENV_KEY]?.trim();
+  // 开源适配器不连接旧 Helper，因此必须在本机 runtime 创建前校验完整的宿主注入标记。
+  if (
+    !socketPath ||
+    !env[ZCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY]?.trim() ||
+    env[ZCODE_CUA_NODE_REPL_HOST_ENV_KEY] !== "1" ||
+    env[ZCODE_PLUGIN_ID_ENV_KEY] !== ZCODE_CUA_OFFICIAL_PLUGIN_ID
+  ) return undefined;
   return createComputerUseRuntime({
     brokerSocketPath: socketPath,
     refreshMarkerPath: env.ZCODE_CUA_PERMISSION_BROKER_REFRESH_MARKER?.trim(),

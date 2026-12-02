@@ -7,6 +7,7 @@
  * hook 调用顺序与拆分前一致（终端 -> 代理），DOM 顺序、文案与 test id 不变。
  */
 import { useOptionalServices } from "@/hooks/useServices.js";
+import { DEFAULT_APP_TOOL_SEARCH_MODE } from "@zcode/shared";
 import {
   BehaviorSettingsGroup,
   DesktopAndNotificationsSettingsGroup,
@@ -44,7 +45,7 @@ export function GeneralSectionContent({
   terminalFontFamily = "",
   integratedTerminalShell = { mode: "auto" },
   integratedTerminalShellOptions = [],
-  toolSearchMode = "off",
+  toolSearchMode = DEFAULT_APP_TOOL_SEARCH_MODE,
   workspaceBoundary = "allow",
   onWorkspaceBoundaryChange = () => {},
   onToolSearchModeChange,

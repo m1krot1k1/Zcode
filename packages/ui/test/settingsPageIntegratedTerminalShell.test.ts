@@ -386,10 +386,10 @@ describe("SettingsPage integrated terminal shell", () => {
     expect(html).toContain('id="settings-sidebar-group-basics"');
   }, 90_000);
 
-  it("defaults ToolSearch off and saves the selected mode through shared settings", async () => {
+  it("defaults ToolSearch auto and saves the selected mode through shared settings", async () => {
     const { SettingsPage } = await import("../src/SettingsPage.js");
     renderToStaticMarkup(createElement(SettingsPage, {}));
-    expect(generalSectionCapture.props?.toolSearchMode).toBe("off");
+    expect(generalSectionCapture.props?.toolSearchMode).toBe("auto");
     const change = generalSectionCapture.props?.onToolSearchModeChange as (
       mode: "auto" | "local" | "off",
     ) => Promise<void>;

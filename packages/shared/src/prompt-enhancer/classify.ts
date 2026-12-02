@@ -109,9 +109,15 @@ export function classifyPromptEnhanceTask(input: {
   const reasons: string[] = [];
   const domain = DOMAIN_RULES.find((rule) => rule.pattern.test(lower))?.domain ?? "general";
   if (domain !== "general") reasons.push(`domain:${domain}`);
-  const taskKind =
-    TASK_RULES.find((rule) => rule.pattern.test(lower))?.taskKind ??
-    (input.target === "custom_system_prompt" ? "system_prompt" : "general");
+  if (input.target === "custom_system_prompt") {
+    return {
+      domain,
+      taskKind: "system_prompt",
+      framework: "oracle",
+      reasons: [...reasons, "task:system_prompt", "framework:oracle-system-prompt"],
+    };
+  }
+  const taskKind = TASK_RULES.find((rule) => rule.pattern.test(lower))?.taskKind ?? "general";
   if (taskKind !== "general") reasons.push(`task:${taskKind}`);
 
   let framework: PromptEnhanceFramework;

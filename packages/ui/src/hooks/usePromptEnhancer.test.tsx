@@ -46,6 +46,29 @@ afterEach(() => {
 });
 
 describe("usePromptEnhancer", () => {
+  it("sends protected markers with drafts from the UI", async () => {
+    const draft = "Improve @src/worker.ts using $diagnose and explain the result.";
+    const enhance = vi.fn(async () => result(draft));
+    const { result: hook } = renderHook(() =>
+      usePromptEnhancer({
+        promptEnhancerService: serviceWithEnhance(enhance),
+        workspacePath: "/repo/zcode",
+      }),
+    );
+    await act(async () => {
+      await hook.current.enhance(draft);
+    });
+    expect(enhance).toHaveBeenCalledWith(
+      expect.objectContaining({
+        style: "structured_engineering",
+        preservedMentions: [
+          { kind: "file", value: "src/worker.ts", displayText: "@src/worker.ts" },
+          { kind: "skill", value: "diagnose", displayText: "$diagnose" },
+        ],
+      }),
+    );
+  });
+
   it("resolves to null when the request settles after unmount", async () => {
     const pending = deferred<PromptEnhanceResult>();
     const service = serviceWithEnhance(() => pending.promise);

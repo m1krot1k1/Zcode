@@ -57,8 +57,100 @@ import {
   zcodeTurnStateTransitionRecordSchema,
 } from "./zcode-protocol/index.js";
 import { zcodeTaskModeSchema } from "./zcode-task-mode-schema.js";
-import { hostAgentRunningTaskCountChangedResponseSchema, hostApplicationLocaleChangedMessageSchema, hostBindRemoteWorkspaceContextMessageSchema, hostBroadcastClaimResultMessageSchema, hostBrowserExecuteResultMessageSchema, hostCancelRemoteWorkspaceBindMessageSchema, hostCancelRemoteWorkspaceConnectMessageSchema, hostCronRunMessageSchema, hostCuaPipFocusChangedMessageSchema, hostDetachServicePortMessageSchema, hostDisposeMessageSchema, hostDisposeRemoteWorkspaceSessionMessageSchema, hostFeedbackLogArchiveResultMessageSchema, hostLocalMediaPreviewPathAuthorizeResultMessageSchema, hostLogResponseSchema, hostMcpTelemetryResponseSchema, hostOffPeakRunMessageSchema, hostOffPeakSchedulerWakeRequestResponseSchema, hostPluginSandboxRegisterResultMessageSchema, hostProviderProvisioningExecuteMessageSchema, hostProviderProvisioningSourceChangedResponseSchema, hostSessionCreateTelemetryResponseSchema, hostTaskOwnerCommandDeliverMessageSchema, hostTaskOwnerCommandRequestResponseSchema, hostTaskOwnerCommandResultMessageSchema, hostTaskOwnerCommandResultResponseSchema, hostTaskRealtimeDeliverMessageSchema, hostTaskRealtimePublishResponseSchema, hostTaskRunLeaseAcquireResponseSchema, hostTaskRunLeaseReleaseResponseSchema, hostTaskRunLeaseResultMessageSchema, hostTaskStreamOpPublishResponseSchema, hostToolExecResourceResponseSchema, nonEmptyStringSchema, remoteAssetDirsSchema, webRemoteControlFailureReasonSchema, webRemoteControlMobileDeviceInfoSchema, webRemoteControlMobileTaskViewSchema, webRemoteControlMobileViewStateSchema, webRemoteControlPlatformMethodSchema, webRemoteControlTransportIdSchema, zcodeTaskMigrationSourceSchema, zcodeTaskPersistStatusSchema } from "./shared-validation-part1.js";
-import { hostAgentProcessErrorResponseSchema, hostAgentProcessExceptionResponseSchema, hostAgentProcessExitedResponseSchema, hostAgentProcessReadyResponseSchema, hostAgentProcessSpawnedResponseSchema, hostAgentResourceSampleResponseSchema, hostAttachServicePortMessageSchema, hostBroadcastClaimCommitResponseSchema, hostBroadcastClaimReleaseResponseSchema, hostBroadcastClaimRequestResponseSchema, hostBroadcastEnvelopeSchema, hostBrowserExecuteRequestResponseSchema, hostCronRunResultResponseSchema, hostCronSchedulerWakeRequestResponseSchema, hostCuaOperationStateResponseSchema, hostFeedbackLogArchiveRequestResponseSchema, hostInitLocalMessageSchema, hostLocalMediaPreviewPathAuthorizeRequestResponseSchema, hostMcpResourceSamplesResponseSchema, hostNetworkTelemetryBatchResponseSchema, hostOffPeakRunResultResponseSchema, hostPluginSandboxRegisterRequestResponseSchema, hostPrepareProjectWorkspaceMessageSchema, hostProviderProvisioningExecutionResultResponseSchema, hostRemoteWorkspaceClosedResponseSchema, hostRemoteWorkspaceConnectFailedResponseSchema, hostRemoteWorkspaceConnectionLogResponseSchema, hostRemoteWorkspaceContextBindFailedResponseSchema, hostRemoteWorkspaceContextBoundResponseSchema, hostResourceSampleResponseSchema, hostResourceUsageSnapshotRequestMessageSchema, hostResourceUsageSnapshotResultResponseSchema, hostSessionMessageDeliverMessageSchema, hostSessionMessageDeliverResultResponseSchema, hostSessionMessageDeliveryResultMessageSchema, hostSessionMessageSendRequestedResponseSchema, hostSessionRouteAnnounceResponseSchema, hostWorkspaceRunningTaskCountChangedResponseSchema, remoteTargetSchema, rendererTelemetryEventPayloadSchema, webRemoteControlExternalWorkspaceBridgeSchema, webRemoteControlWorkspaceTargetsSchema, zcodePersistedFileChangeSchema, zcodePersistedMessageSchema, zcodePersistedTurnCheckpointSchema, zcodeTaskGoalSchema, zcodeTaskIndexEntrySchema } from "./shared-validation-part2.js";
+import {
+  hostAgentRunningTaskCountChangedResponseSchema,
+  hostApplicationLocaleChangedMessageSchema,
+  hostBindRemoteWorkspaceContextMessageSchema,
+  hostBroadcastClaimResultMessageSchema,
+  hostBrowserExecuteResultMessageSchema,
+  hostCancelRemoteWorkspaceBindMessageSchema,
+  hostCancelRemoteWorkspaceConnectMessageSchema,
+  hostCronRunMessageSchema,
+  hostCuaPipFocusChangedMessageSchema,
+  hostDetachServicePortMessageSchema,
+  hostDisposeMessageSchema,
+  hostDisposeRemoteWorkspaceSessionMessageSchema,
+  hostFeedbackLogArchiveResultMessageSchema,
+  hostLocalMediaPreviewPathAuthorizeResultMessageSchema,
+  hostLogResponseSchema,
+  hostMcpTelemetryResponseSchema,
+  hostOffPeakRunMessageSchema,
+  hostOffPeakSchedulerWakeRequestResponseSchema,
+  hostPluginSandboxRegisterResultMessageSchema,
+  hostProviderProvisioningExecuteMessageSchema,
+  hostProviderProvisioningSourceChangedResponseSchema,
+  hostSessionCreateTelemetryResponseSchema,
+  hostTaskOwnerCommandDeliverMessageSchema,
+  hostTaskOwnerCommandRequestResponseSchema,
+  hostTaskOwnerCommandResultMessageSchema,
+  hostTaskOwnerCommandResultResponseSchema,
+  hostTaskRealtimeDeliverMessageSchema,
+  hostTaskRealtimePublishResponseSchema,
+  hostTaskRunLeaseAcquireResponseSchema,
+  hostTaskRunLeaseReleaseResponseSchema,
+  hostTaskRunLeaseResultMessageSchema,
+  hostTaskStreamOpPublishResponseSchema,
+  hostToolExecResourceResponseSchema,
+  nonEmptyStringSchema,
+  remoteAssetDirsSchema,
+  webRemoteControlFailureReasonSchema,
+  webRemoteControlMobileDeviceInfoSchema,
+  webRemoteControlMobileTaskViewSchema,
+  webRemoteControlMobileViewStateSchema,
+  webRemoteControlPlatformMethodSchema,
+  webRemoteControlTransportIdSchema,
+  zcodeTaskMigrationSourceSchema,
+  zcodeTaskPersistStatusSchema,
+} from "./shared-validation-part1.js";
+import {
+  hostAgentProcessErrorResponseSchema,
+  hostAgentProcessExceptionResponseSchema,
+  hostAgentProcessExitedResponseSchema,
+  hostAgentProcessReadyResponseSchema,
+  hostAgentProcessSpawnedResponseSchema,
+  hostAgentResourceSampleResponseSchema,
+  hostAttachServicePortMessageSchema,
+  hostBroadcastClaimCommitResponseSchema,
+  hostBroadcastClaimReleaseResponseSchema,
+  hostBroadcastClaimRequestResponseSchema,
+  hostBroadcastEnvelopeSchema,
+  hostBrowserExecuteRequestResponseSchema,
+  hostCronRunResultResponseSchema,
+  hostCronSchedulerWakeRequestResponseSchema,
+  hostCuaOperationStateResponseSchema,
+  hostFeedbackLogArchiveRequestResponseSchema,
+  hostInitLocalMessageSchema,
+  hostLocalMediaPreviewPathAuthorizeRequestResponseSchema,
+  hostMcpResourceSamplesResponseSchema,
+  hostNetworkTelemetryBatchResponseSchema,
+  hostOffPeakRunResultResponseSchema,
+  hostPluginSandboxRegisterRequestResponseSchema,
+  hostPrepareProjectWorkspaceMessageSchema,
+  hostProviderProvisioningExecutionResultResponseSchema,
+  hostRemoteWorkspaceClosedResponseSchema,
+  hostRemoteWorkspaceConnectFailedResponseSchema,
+  hostRemoteWorkspaceConnectionLogResponseSchema,
+  hostRemoteWorkspaceContextBindFailedResponseSchema,
+  hostRemoteWorkspaceContextBoundResponseSchema,
+  hostResourceSampleResponseSchema,
+  hostResourceUsageSnapshotRequestMessageSchema,
+  hostResourceUsageSnapshotResultResponseSchema,
+  hostSessionMessageDeliverMessageSchema,
+  hostSessionMessageDeliverResultResponseSchema,
+  hostSessionMessageDeliveryResultMessageSchema,
+  hostSessionMessageSendRequestedResponseSchema,
+  hostSessionRouteAnnounceResponseSchema,
+  hostWorkspaceRunningTaskCountChangedResponseSchema,
+  remoteTargetSchema,
+  rendererTelemetryEventPayloadSchema,
+  webRemoteControlExternalWorkspaceBridgeSchema,
+  webRemoteControlWorkspaceTargetsSchema,
+  zcodePersistedFileChangeSchema,
+  zcodePersistedMessageSchema,
+  zcodePersistedTurnCheckpointSchema,
+  zcodeTaskGoalSchema,
+  zcodeTaskIndexEntrySchema,
+} from "./shared-validation-part2.js";
 
 // Часть 3/3 модуля shared-validation: вынесено по лимиту строк.
 
@@ -154,6 +246,8 @@ export const windowHostRemoteWorkspaceDescriptorSchema = z
     workspacePath: nonEmptyStringSchema.optional(),
     workspaceIdentity: nonEmptyStringSchema.optional(),
     workspacePurpose: z.enum(["project", "conversation"]).optional(),
+    /** Source Server 在握手中声明的可选代码索引能力。 */
+    codeIntelligence: z.literal(true).optional(),
     generation: z.number().int().positive(),
   })
   .strict();
@@ -197,9 +291,7 @@ export const zcodeSessionFileSchema = z.object({
  * Сериализация `.zcode-session` с валидацией диагностических полей (F-06):
  * `finishReason`, `rawTruncatedInputPreview`, `repairAttempts`, `stateTransitions`.
  */
-export function serializeZcodeSessionFile(
-  session: z.input<typeof zcodeSessionFileSchema>,
-): string {
+export function serializeZcodeSessionFile(session: z.input<typeof zcodeSessionFileSchema>): string {
   const validated = zcodeSessionFileSchema.parse(session);
   return JSON.stringify(validated, null, 2);
 }
@@ -422,6 +514,7 @@ export const scopedServicePortPayloadSchema = windowHostRemoteWorkspaceDescripto
     sourceServerId: true,
     target: true,
     workspacePurpose: true,
+    codeIntelligence: true,
   })
   .extend({
     attachmentId: nonEmptyStringSchema,

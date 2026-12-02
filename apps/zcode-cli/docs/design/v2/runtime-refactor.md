@@ -35,3 +35,9 @@
 - 现有 runtime tests 继续作为行为回归覆盖。
 - 增加 runtime module boundary 测试，确保 `runtime.ts` 不再膨胀回巨型实现文件。
 - 完成变更前运行 `npm run lint` 和 `npm test`；如果仓库中已有未归属变更导致失败，需要记录失败点与风险。
+# Application reasoning profile
+
+The application's `max_reasoning` profile selects the highest enabled level advertised by the active
+model for automatic root turns. Explicit turn/session choices retain priority. The provider's
+option-spec order owns level ranking, and a model without usable levels receives no automatic
+override. The standalone runtime keeps the complexity heuristic when it receives no profile.

@@ -48,7 +48,7 @@ interface OnboardingRecordFile {
 `entries` 仍是问卷答案及后续上传队列；`decisions` 只表达本机展示资格，不进入答案上传。
 v1 文件不做启动迁移：读取时视为 `decisions: []`，下一次业务写入时自然落为 v2。
 
-**跳过语义**：跳过是显式答案。某页被跳过时该字段记 `null`（职业页跳过 → `occupation: null`；模式页跳过 → `interfaceMode: null`；偏好页跳过 → 两个布尔记 `null`），与"明确选择了值"区分。settings 侧跳过仍落保守默认值（职业 `other` / 偏好关），区分度只体现在本记录文件。
+**跳过语义**：跳过是显式答案。某页被跳过时该字段记 `null`（职业页跳过 → `occupation: null`；模式页跳过 → `interfaceMode: null`；偏好页跳过 → 两个布尔记 `null`），与明确选择了值区分。settings 侧职业回退到 `other`，工作记忆关闭，任务推荐保留当前选择或应用默认开启。
 
 存储位置：`getAppConfigDir()/onboarding-record.json`（即 `getDataBaseDir()/.zcode/v2/`，默认 `~/.zcode/v2/`；用户自定义数据目录时跟随 dataBaseDir，与 telemetry-state.json 等设备级数据一致。注意与 setting.json 不同——setting.json 固定留在 home，因为启动引导需要从固定位置读取 dataBaseDir）。原子写。
 
@@ -288,7 +288,7 @@ memoryEnabled`，推荐区内容随之切换。约定：
 - 手动修改回写 record（CR-03 修订）：推荐区关闭按钮、设置页建议/记忆开关在更新 settings
   的同时调 `updateRecordPreferences()` 回写当前用户条目（失败仅 warn 不阻塞），record 始终
   等于"该用户最新偏好"，回填因此不会覆盖任何手动修改。
-- 跳过页记 null 的字段回填保守默认（职业 `other`、偏好关），与引导跳过写 settings 一致。
+- 跳过页记 null 的字段按产品默认回填（职业 `other`、工作记忆关闭、任务推荐开启）。
 - record 的职业是非枚举字符串（职业列表会演进），回填前经 `appSettingsOccupationEnum`
   窄化，未知值落 `other`。
 - 当前用户无记录时不改 settings；同步失败仅 warn 日志。

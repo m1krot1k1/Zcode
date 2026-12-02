@@ -1,4 +1,5 @@
 /** Pure helpers shared by every platform backend (unit-testable, no I/O). */
+import { CuaRuntimeError } from "./result.js";
 
 const ROLE_KIND = new Map([
   ["AXButton", "button"],
@@ -87,7 +88,71 @@ export function parseAppRef(value) {
     if (typeof value[key] === "string" && value[key].trim()) ref[key] = value[key].trim();
   }
   if (Number.isInteger(value.pid) && value.pid > 0) ref.pid = value.pid;
+  if (Number.isInteger(value.window_id) && value.window_id >= 0) ref.window_id = `win-${value.window_id}`;
   return ref;
+}
+
+export function resolveWindowIndex(windowId) {
+  if (!windowId) return 0;
+  const index = /^win-(\d+)$/u.exec(windowId)?.[1];
+  if (index !== undefined && Number.isSafeInteger(Number(index))) return Number(index);
+  throw new CuaRuntimeError("element_unavailable", "Window ID is invalid. List windows again.");
+}
+
+export function findObservation(observations, ref) {
+  return Array.from(observations).findLast(({ app, window }) =>
+    (!ref.pid || app.pid === ref.pid) &&
+    (!ref.bundle_id || app.bundle_id === ref.bundle_id) &&
+    (!ref.name || app.name?.toLowerCase() === ref.name.toLowerCase()) &&
+    (!ref.window_id || window.window_id === ref.window_id),
+  );
+}
+
+export function rememberObservation(observations, observation, capturedPixels) {
+  const key = `${observation.app.pid}:${observation.window.window_id}`;
+  const previous = observations.get(key);
+  const geometry = [...observation.origin, ...observation.size];
+  // SDK 在每个新 cell 绑定 app 时会先做一次无图观察。几何与窗口未变时，
+  // 继续绑定同一张已经展示的图；要图失败或窗口移动时，不复用旧坐标。
+  if (!capturedPixels && previous?.frameSize &&
+      previous.window.title === observation.window.title &&
+      [...previous.origin, ...previous.size].every((value, index) => value === geometry[index])) {
+    observation.frameId = previous.frameId;
+    observation.frameSize = previous.frameSize;
+    observation.scale = previous.scale;
+    observation.scaleY = previous.scaleY;
+  }
+  observations.delete(key);
+  observations.set(key, observation);
+}
+
+export function coordinateFromFrame(observation, target) {
+  const size = observation.frameSize;
+  if (!size || (target.frame_id !== undefined && target.frame_id !== observation.frameId)) {
+    throw new CuaRuntimeError("stale_state", "Coordinate input needs the current screenshot of the selected window.");
+  }
+  if (target.x >= size[0] || target.y >= size[1]) {
+    throw new CuaRuntimeError("invalid_request", "Coordinate is outside the current screenshot.");
+  }
+  return {
+    x: Math.round(observation.origin[0] + target.x / observation.scale),
+    y: Math.round(observation.origin[1] + target.y / (observation.scaleY ?? observation.scale)),
+  };
+}
+
+export function attachPngFrame(content, observation, bytes, actionable = true) {
+  if (bytes.length < 24 || bytes.toString("hex", 0, 8) !== "89504e470d0a1a0a") return false;
+  const width = bytes.readUInt32BE(16);
+  const height = bytes.readUInt32BE(20);
+  if (!width || !height || !observation.size[0] || !observation.size[1]) return false;
+  if (actionable) observation.frameSize = [width, height];
+  observation.scale = width / observation.size[0];
+  observation.scaleY = height / observation.size[1];
+  content.push({ type: "image", data: bytes.toString("base64"), mimeType: "image/png" });
+  content.push({ type: "text", text: JSON.stringify({
+    image_ref: { frame_id: observation.frameId, width, height, actionable },
+  }) });
+  return true;
 }
 
 export function appRefLabel(ref) {

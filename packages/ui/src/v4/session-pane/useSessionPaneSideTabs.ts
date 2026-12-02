@@ -60,7 +60,11 @@ import {
 } from "@/v4/workflowRunDirectoryModel.js";
 import type { IZCodeSessionService, ModelSelectionView } from "@zcode/services";
 import type { ModelSelection, ZCodeSlashCommand } from "@zcode/shared";
-import type { CommandAck, ConversationSnapshot } from "@zcode/shared/zcode-protocol-v4";
+import type {
+  CommandAck,
+  ConversationSnapshot,
+  SwarmRunRow,
+} from "@zcode/shared/zcode-protocol-v4";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { RefObject } from "react";
 
@@ -183,6 +187,35 @@ export function useSessionPaneSideTabs(params: UseSessionPaneSideTabsParams) {
       workspacePath,
     ],
   );
+  const openedSwarmDirectoryRuns = useRef(new Set<string>());
+  const liveSwarmRunId =
+    focused &&
+    runtimeReady &&
+    state.status === "live" &&
+    !readOnly &&
+    !selectionSideChat &&
+    !compactForRemoteControl &&
+    !isMobileTextInputViewport &&
+    onOpenSubagentDirectory &&
+    sessionId &&
+    snapshot?.sessionId === sessionId &&
+    snapshot.control.phase === "running"
+      ? snapshot.rows.window.findLast(
+          // 显式类型谓词：findLast 的布尔谓词不会收窄行联合，直接访问 swarmRunId 会破坏 typecheck。
+          (row): row is SwarmRunRow =>
+            row.kind === "swarmRun" &&
+            row.status === "running" &&
+            Boolean(row.childSessionIds?.length),
+        )?.swarmRunId
+      : undefined;
+  useEffect(() => {
+    if (!sessionId || !liveSwarmRunId || openedSwarmDirectoryRuns.current.has(liveSwarmRunId))
+      return;
+    // 修复：行内预览会订阅每个子会话。只打开已有的目录一次，避免后续事件抢回已选的子页签。
+    openedSwarmDirectoryRuns.current.add(liveSwarmRunId);
+    handleOpenSubagentDirectory({ parentSessionId: sessionId });
+  }, [handleOpenSubagentDirectory, liveSwarmRunId, sessionId]);
+
   const handleOpenPlanDetail = useCallback(
     (request: OpenPlanDetailSideTabRequest) => {
       onOpenPlanDetail?.({

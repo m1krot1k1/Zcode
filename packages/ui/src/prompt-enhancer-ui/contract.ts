@@ -1,4 +1,8 @@
-import type { PromptEnhanceStyle, PromptEnhanceTarget } from "@zcode/shared";
+import {
+  PROMPT_ENHANCE_DEFAULT_STYLE,
+  type PromptEnhanceStyle,
+  type PromptEnhanceTarget,
+} from "@zcode/shared";
 
 /**
  * Контракт managed-модуля `ui-prompt-enhancer`.
@@ -27,14 +31,14 @@ export interface EnhancePromptTargetDescriptor {
 export const COMPOSER_ENHANCE_TARGET: EnhancePromptTargetDescriptor = {
   target: "chat_user_prompt",
   minDraftChars: 3,
-  style: "structured_engineering",
+  style: PROMPT_ENHANCE_DEFAULT_STYLE,
 };
 
-/** Редактор кастомных системных инструкций: другая цель и более глубокая структура. */
+/** Редактор кастомных системных инструкций: другая цель при общем стиле по умолчанию. */
 export const SYSTEM_PROMPT_ENHANCE_TARGET: EnhancePromptTargetDescriptor = {
   target: "custom_system_prompt",
   minDraftChars: 20,
-  style: "deep_architectural",
+  style: PROMPT_ENHANCE_DEFAULT_STYLE,
 };
 
 /** Кнопка активна только на непустом осмысленном черновике. */

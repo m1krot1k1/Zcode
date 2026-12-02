@@ -4,6 +4,10 @@ ZCode stable system prompt is the long-lived behavioral contract for the main
 coding agent. It should be provider-visible, cache-friendly, and specific enough
 to make repository work evidence-first without mirroring runtime tool schemas.
 
+The CLI `/enhance` command uses the shared Structured rewrite by default. Draft, protected
+markers, open-file hints and repository context travel in separate JSON fields. They provide
+rewrite input and evidence, while the shared enhancer's system prompt defines the rewrite rules.
+
 ## Goals
 
 - Fix the agent identity to `zcode-agent`; callers must not compose identity

@@ -64,6 +64,30 @@ const sshTarget: RemoteTarget = {
 
 describe("WindowRemoteConnectionRegistry", () => {
   afterEach(() => vi.useRealTimers());
+  it("projects the Source code intelligence capability into the session descriptor", async () => {
+    const physical = createHandle("services", {
+      sourceServerId: "s",
+      codeIntelligence: true,
+    });
+    const registry = createWindowRemoteConnectionRegistry({
+      connect: async () => physical.handle,
+      createId: () => "code-index-session",
+      resolveSourceServerId: (handle) => handle.capabilities?.sourceServerId,
+      resolveCodeIntelligence: (handle) => handle.capabilities?.codeIntelligence === true,
+      shouldKeepConnectionAlive: () => true,
+    });
+    const descriptor = await registry.connect({
+      requestId: "code-index",
+      target: { kind: "server", url: "https://example.test", serverId: "s" },
+      remoteAssets: {},
+      workspacePath: "/repo",
+      workspaceIdentity: "remote:server:s:/repo",
+    });
+    expect(descriptor.codeIntelligence).toBe(true);
+    expect(registry.getSession(descriptor.remoteSessionId)?.codeIntelligence).toBe(true);
+    await registry.dispose();
+  });
+
   it("URL Host 连接不分配 workspace，随后任务复用同一物理连接", async () => {
     const physical = createHandle("url-services", { sourceServerId: "s", persistent: true });
     const connect = vi.fn(async (_request: unknown) => physical.handle);

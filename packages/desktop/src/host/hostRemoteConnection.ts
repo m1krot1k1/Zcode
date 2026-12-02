@@ -51,6 +51,8 @@ export interface HostRemoteConnectionCapabilities {
     scope: Extract<WindowHostAttachmentScope, { kind: "remote" }>,
   ) => RemoteMediaPreviewProxy;
   sourceServerId?: string;
+  /** Source Server 握手声明的可选代码索引能力。 */
+  codeIntelligence?: boolean;
   persistentSourceConnection?: boolean;
   /** underlying 服务实例标识，创建 logical wrapper 不代表物理连接换代。 */
   physicalOwner?: () => object;
@@ -326,6 +328,9 @@ export async function createWindowRemoteConnectionHandle(params: {
     },
     capabilities: {
       sourceServerId: connection.serverInfo.serverId,
+      ...(connection.serverInfo.capabilities.codeIntelligence === true
+        ? { codeIntelligence: true }
+        : {}),
       physicalOwner: () => connection.services,
       ...(remoteMediaPreviewFactory ? { remoteMediaPreviewFactory } : {}),
       persistentSourceConnection: true,

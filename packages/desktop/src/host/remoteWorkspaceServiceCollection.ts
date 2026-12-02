@@ -43,6 +43,7 @@ import {
   IRemoteProjectService,
   IPromptAttachmentTransferService,
   IProactiveSuggestionService,
+  ICodeIntelligenceService,
   type ServiceDescriptor,
   type IServiceAccessor,
 } from "@zcode/services";
@@ -262,6 +263,14 @@ export function createServerRemoteWorkspaceServiceCollection(params: {
     // Проактивная подсказка идёт тем же каналом, что ghost-autocomplete: если Source уже
     // регистрирует сервис, Host только форвардит канал, не создавая второй модели-пайплайн.
     .register(IProactiveSuggestionService, params.connectionServices.proactiveSuggestionService);
+  // 修复原因: Source Server 声明 `capabilities.codeIntelligence` 时握手已创建代理，
+  // 但远程 workspace 集合只转发必选合同通道，renderer 永远拿不到索引，UI 显示
+  // "host does not provide the local code index"。能力是可选的: 旧 Server 没有代理时
+  // 保持缺省，不创建首次调用才失败的懒代理。
+  const remoteCodeIntelligence = params.connectionServices.codeIntelligenceService;
+  if (remoteCodeIntelligence) {
+    services.register(ICodeIntelligenceService, remoteCodeIntelligence);
+  }
   // 新频道必须以握手能力为准；客户端总能生成 proxy，不能用对象存在性判断旧 Server 支持。
   if (params.virtualProjects) {
     if (

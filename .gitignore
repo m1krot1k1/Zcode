@@ -85,3 +85,6 @@ __pycache__/
 .plan/
 # Voice engine build outputs (Hex, MIT) — prepared by scripts/hex-service/prepare-hex-service.mjs
 packages/desktop/bundled-voice/
+
+# Provider config lock owners are runtime artifacts written by the running app and tests.
+config/provider/*.lock/

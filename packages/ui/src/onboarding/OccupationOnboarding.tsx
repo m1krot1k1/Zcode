@@ -18,7 +18,10 @@ import { useZCodeStore } from "@/store/StoreProvider.js";
 import type { InterfaceMode } from "@/lib/interfaceMode.js";
 import { logger } from "@/logger.js";
 import { DesktopWindowControls } from "@/DesktopWindowControls.js";
-import type { OnboardingRecordEntry } from "@zcode/shared";
+import {
+  DEFAULT_PROACTIVE_TASK_SUGGESTIONS_ENABLED,
+  type OnboardingRecordEntry,
+} from "@zcode/shared";
 
 /** 追加本地引导记录（userId 由 host 补全）；channel 缺失挂起时 5 秒超时按写失败处理。 */
 async function appendOnboardingRecord(
@@ -67,8 +70,9 @@ export function OccupationOnboarding({
   const requestOnboardingDialog = useZCodeStore((state) => state.requestOnboardingDialog);
   const [migration, setMigration] = useState(false);
   const [memory, setMemory] = useState(savedInterfaceMode === "office");
-  const [suggestions, setSuggestions] = useState(savedInterfaceMode === "office");
-  const suggestionsEditedRef = useRef(false);
+  const savedSuggestions =
+    settings?.proactiveSuggestionsEnabled ?? DEFAULT_PROACTIVE_TASK_SUGGESTIONS_ENABLED;
+  const [suggestions, setSuggestions] = useState(savedSuggestions);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [error, setError] = useState(false);
@@ -121,7 +125,6 @@ export function OccupationOnboarding({
         setMode(nextMode);
         if (nextMode !== mode) {
           setMemory(nextMode === "office");
-          if (nextMode === "office" && !suggestionsEditedRef.current) setSuggestions(true);
         }
         return;
       }
@@ -194,14 +197,13 @@ export function OccupationOnboarding({
     setMode(initialMode);
     // 编程模式默认关闭主动工作记忆；办公模式才恢复该用户之前的勾选。
     setMemory(initialMode === "office" && (entry?.memoryEnabled ?? true));
-    setSuggestions(entry?.proactiveSuggestionsEnabled ?? initialMode === "office");
+    setSuggestions(entry?.proactiveSuggestionsEnabled ?? savedSuggestions);
     setMigration(false);
     setError(false);
   };
   useEffect(() => {
     if (!requested) return;
     userEditedRef.current = false;
-    suggestionsEditedRef.current = false;
     applyLatestEntry();
     // latestEntry 异步到达时若引导已打开，重新预填一次（用户未交互前覆盖默认值）。
   }, [requested]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -226,11 +228,10 @@ export function OccupationOnboarding({
       if (mode) setInterfaceMode(mode);
       logger.info("[occupation-onboarding] 保存偏好", { interfaceMode: mode });
       await update({
-        // settings 侧保持既有语义：跳过落保守默认值（职业 other / 偏好关），
-        // "跳过也算答案"的区分度只体现在 onboarding-record.json 里。
+        // 任务推荐适用于两种模式；跳过不覆盖设置中已保存的选择。
         onboardingOccupation: occupation ?? "other",
         memoryEnabled: skip ? false : memory,
-        proactiveSuggestionsEnabled: !skip && mode === "office" && suggestions,
+        ...(!skip ? { proactiveSuggestionsEnabled: suggestions } : {}),
       });
       reportEnd();
       // 保存成功就是本次引导的终点；本地记录失败不应留下可再次上报的引导页面。
@@ -249,7 +250,7 @@ export function OccupationOnboarding({
             occupation,
             interfaceMode: mode,
             memoryEnabled: skip ? null : memory,
-            proactiveSuggestionsEnabled: skip ? null : mode === "office" && suggestions,
+            proactiveSuggestionsEnabled: skip ? null : suggestions,
             completedAt: new Date().toISOString(),
           });
           markOnboarded();
@@ -313,10 +314,6 @@ export function OccupationOnboarding({
                         markUserEdited();
                         // 重选当前编程模式也应清除旧记录带来的默认勾选。
                         setMemory(value === "office");
-                        if (value !== mode) {
-                          if (value === "office" && !suggestionsEditedRef.current)
-                            setSuggestions(true);
-                        }
                         setMode(value);
                       }}
                       label={t("modeTitle")}
@@ -324,38 +321,33 @@ export function OccupationOnboarding({
                     />
                   ) : preferences ? (
                     <div className="mt-8 space-y-3">
-                      {(["suggestions", "memory", "migration"] as const)
-                        .filter((key) => key !== "suggestions" || mode === "office")
-                        .map((key) => (
-                          <label
-                            key={key}
-                            className="grid cursor-pointer grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 rounded-xl border border-card-border bg-card dark:bg-surface/40 p-5 text-ui-base transition-colors hover:bg-surface-hover"
-                          >
-                            <Checkbox
-                              checked={
-                                key === "migration"
-                                  ? migration
-                                  : key === "memory"
-                                    ? memory
-                                    : suggestions
-                              }
-                              disabled={saving}
-                              onCheckedChange={(checked) => {
-                                markUserEdited();
-                                if (key === "migration") setMigration(checked === true);
-                                else if (key === "memory") setMemory(checked === true);
-                                else {
-                                  suggestionsEditedRef.current = true;
-                                  setSuggestions(checked === true);
-                                }
-                              }}
-                            />
-                            <span className="font-medium">{t(key)}</span>
-                            <span className="col-start-2 text-ui-sm font-normal text-foreground-subtle">
-                              {t(`${key}Description`)}
-                            </span>
-                          </label>
-                        ))}
+                      {(["suggestions", "memory", "migration"] as const).map((key) => (
+                        <label
+                          key={key}
+                          className="grid cursor-pointer grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 rounded-xl border border-card-border bg-card dark:bg-surface/40 p-5 text-ui-base transition-colors hover:bg-surface-hover"
+                        >
+                          <Checkbox
+                            checked={
+                              key === "migration"
+                                ? migration
+                                : key === "memory"
+                                  ? memory
+                                  : suggestions
+                            }
+                            disabled={saving}
+                            onCheckedChange={(checked) => {
+                              markUserEdited();
+                              if (key === "migration") setMigration(checked === true);
+                              else if (key === "memory") setMemory(checked === true);
+                              else setSuggestions(checked === true);
+                            }}
+                          />
+                          <span className="font-medium">{t(key)}</span>
+                          <span className="col-start-2 text-ui-sm font-normal text-foreground-subtle">
+                            {t(`${key}Description`)}
+                          </span>
+                        </label>
+                      ))}
                     </div>
                   ) : (
                     <OnboardingOccupationGrid

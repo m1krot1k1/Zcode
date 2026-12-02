@@ -22,9 +22,18 @@ const ALPHA_DONE = "E2E_SWARM_ALPHA_RUNNING_COMPOSER_ALPHA_DONE";
 const BETA_DONE = "E2E_SWARM_BETA_RUNNING_COMPOSER_BETA_DONE";
 const ROOT_DONE = `${CASE_MARKER}_SYNTHESIS_DONE`;
 const artifactDir = resolve(process.env.ZCODE_E2E_ARTIFACT_DIR ?? ".e2e-artifacts/swarm-composer");
+const directoryTab = '[data-side-pane-tab-id^="subagent-directory:"]';
 
-describe("SWARM-02: явный рой из обычного Composer", () => {
-  before(async function () {
+function childPaneSelector(sessionId: string) {
+  return `[data-testid^="v4-session-pane-subagent-session:"][data-session-id="${sessionId}"]`;
+}
+
+function directoryChildSelector(sessionId: string) {
+  return `[data-subagent-directory-child-id="${sessionId}"]`;
+}
+
+describe("SWARM-02: явный рой и дочерние чаты", () => {
+  beforeEach(async function () {
     this.timeout(180_000);
     await prepareV4ConversationE2E();
   });
@@ -34,41 +43,29 @@ describe("SWARM-02: явный рой из обычного Composer", () => {
     await clearAppData();
   });
 
-  it("принимает swarm intent, создаёт две реальные дочерние сессии и показывает синтез в исходном чате", async function () {
-    this.timeout(180_000);
+  for (const entry of ["composer", "start"] as const) {
+    it(`открывает живые дочерние чаты через ${entry}`, async function () {
+      this.timeout(180_000);
+      await assertSwarmSidePane(entry);
+    });
+  }
 
+  async function assertSwarmSidePane(entry: "composer" | "start") {
     const paneBeforeSend = await getV4PaneSnapshot();
     expect(paneBeforeSend.sessionId).toBe("draft");
-    const toggleFound = await browser.execute((testId) => {
-      const toggle = document.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`);
-      if (!toggle || toggle.disabled) return false;
-      toggle.click();
-      return true;
-    }, "v4-composer-swarm-toggle");
-    expect(toggleFound).toBe(true);
-    // React updates the aria state after the click event; reading it in the same DOM task is stale.
-    await browser.waitUntil(
-      async () =>
-        browser.execute(
-          (testId) =>
-            document
-              .querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)
-              ?.getAttribute("aria-pressed") === "true",
-          "v4-composer-swarm-toggle",
-        ),
-      { interval: 50, timeout: 5000, timeoutMsg: `${CASE_MARKER}: toggle не включился` },
-    );
-    const enabled = await browser.execute(
-      (testId) =>
-        document
-          .querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)
-          ?.getAttribute("aria-pressed") === "true",
-      "v4-composer-swarm-toggle",
-    );
-    expect(enabled).toBe(true);
+    if (entry === "composer") {
+      await $('[data-testid="v4-composer-swarm-toggle"]').click();
+      await browser.waitUntil(
+        async () =>
+          (await $('[data-testid="v4-composer-swarm-toggle"]').getAttribute("aria-pressed")) ===
+          "true",
+        { timeout: 5000, timeoutMsg: `${CASE_MARKER}: toggle не включился` },
+      );
+    }
 
+    const command = entry === "start" ? "/start " : "";
     await sendV4Prompt(
-      `${CASE_MARKER}: split this into two independent tasks, execute both, then synthesize their reports.`,
+      `${command}${CASE_MARKER}: split this into two independent tasks, execute both, then synthesize their reports.`,
     );
     const accepted = await waitForV4Pane(
       (snapshot) =>
@@ -172,80 +169,45 @@ describe("SWARM-02: явный рой из обычного Composer", () => {
     expect(runningEvidence?.children.map((child) => child.sessionId).sort()).toEqual(
       [...overlappingChildSessionIds].sort(),
     );
-    const runningChildIds = runningEvidence?.children.map((child) => child.sessionId) ?? [];
-    if (runningChildIds.length !== 2 || runningChildIds.some((id) => !id)) {
-      throw new Error(`${CASE_MARKER}: отсутствуют child IDs для live previews`);
+    await $(`${directoryTab}[data-active]`).waitForDisplayed({ timeout: 15_000 });
+    for (const sessionId of overlappingChildSessionIds) {
+      await $(directoryChildSelector(sessionId)).waitForDisplayed({ timeout: 15_000 });
     }
-    await browser.waitUntil(
-      async () =>
-        browser.execute(
-          (sessionIds) =>
-            sessionIds.every((sessionId) =>
-              Boolean(document.querySelector(`[data-testid="v4-subagent-drilldown-${sessionId}"]`)),
-            ),
-          runningChildIds,
-        ),
-      {
-        interval: 100,
-        timeout: 10_000,
-        timeoutMsg: `${CASE_MARKER}: строки роя не подключили child previews автоматически`,
-      },
-    );
 
-    // releaseAfterChunks=3 already delivered each *_RUNNING delta and holds the same HTTP
-    // response before *_DONE. This proves the preview is live while the child model is pending.
-    await browser.waitUntil(
-      async () =>
-        browser.execute(
-          (sessionIds, alphaPartial, betaPartial) => {
-            const previews = sessionIds.map(
-              (sessionId) =>
-                document.querySelector<HTMLElement>(
-                  `[data-testid="v4-subagent-drilldown-${sessionId}"]`,
-                )?.textContent ?? "",
-            );
-            return (
-              previews.some((text) => text.includes(alphaPartial)) &&
-              previews.some((text) => text.includes(betaPartial))
-            );
-          },
-          runningChildIds,
-          ALPHA_PARTIAL,
-          BETA_PARTIAL,
-        ),
-      {
-        interval: 150,
+    const childByTitle = await browser.execute((sessionIds) => {
+      const entries = sessionIds.map((sessionId) => {
+        const row = document.querySelector(`[data-subagent-directory-child-id="${sessionId}"]`);
+        return [row?.textContent?.includes("Alpha report") ? "alpha" : "beta", sessionId];
+      });
+      return Object.fromEntries(entries) as { alpha?: string; beta?: string };
+    }, overlappingChildSessionIds);
+    if (!childByTitle.alpha || !childByTitle.beta) {
+      throw new Error(`${CASE_MARKER}: правый каталог не показал обе именованные задачи`);
+    }
+    const childViews = [
+      { sessionId: childByTitle.alpha, partial: ALPHA_PARTIAL, done: ALPHA_DONE },
+      { sessionId: childByTitle.beta, partial: BETA_PARTIAL, done: BETA_DONE },
+    ];
+    const childTabIds: string[] = [];
+    for (const { sessionId, partial, done } of childViews) {
+      await $(directoryTab).click();
+      await $(directoryChildSelector(sessionId)).click();
+      const childPane = $(childPaneSelector(sessionId));
+      await childPane.waitForDisplayed({ timeout: 15_000 });
+      await browser.waitUntil(async () => (await childPane.getText()).includes(partial), {
         timeout: 15_000,
-        timeoutMsg: `${CASE_MARKER}: previews не показали partial child text до завершения моделей`,
-      },
-    );
-    const partialEvidence = await browser.execute(
-      (sessionIds, alphaPartial, betaPartial, alphaDone, betaDone) => {
-        const previews = sessionIds.map(
-          (sessionId) =>
-            document.querySelector<HTMLElement>(
-              `[data-testid="v4-subagent-drilldown-${sessionId}"]`,
-            )?.textContent ?? "",
-        );
-        return {
-          hasAlphaPartial: previews.some((text) => text.includes(alphaPartial)),
-          hasBetaPartial: previews.some((text) => text.includes(betaPartial)),
-          hasAlphaDone: previews.some((text) => text.includes(alphaDone)),
-          hasBetaDone: previews.some((text) => text.includes(betaDone)),
-        };
-      },
-      runningChildIds,
-      ALPHA_PARTIAL,
-      BETA_PARTIAL,
-      ALPHA_DONE,
-      BETA_DONE,
-    );
-    expect(partialEvidence).toEqual({
-      hasAlphaPartial: true,
-      hasBetaPartial: true,
-      hasAlphaDone: false,
-      hasBetaDone: false,
-    });
+        timeoutMsg: `${CASE_MARKER}: дочерняя вкладка не показала текст во время стриминга`,
+      });
+      expect(await childPane.getText()).not.toContain(done);
+      expect(await childPane.$('[data-testid="v4-composer-input"]').isExisting()).toBe(false);
+      const paneId = await childPane.getAttribute("data-testid");
+      if (!paneId) {
+        throw new Error(`${CASE_MARKER}: дочерняя вкладка без data-testid`);
+      }
+      childTabIds.push(paneId.replace(/^v4-session-pane-/u, ""));
+    }
+    expect(new Set(childTabIds).size).toBe(2);
+    expect(await $$('[data-testid^="v4-subagent-drilldown-"]')).toHaveLength(0);
     expect((await readRunningSubagentIds()).sort()).toEqual([...overlappingChildSessionIds].sort());
     expect((await getV4PaneSnapshot()).canStop).toBe(true);
     expect(await readSwarmRow("running")).not.toBeNull();
@@ -285,32 +247,16 @@ describe("SWARM-02: явный рой из обычного Composer", () => {
       },
     );
 
-    // browser.execute сериализует callback в renderer: константы тестового процесса туда не замыкаются.
-    await browser.waitUntil(
-      async () =>
-        browser.execute(
-          (sessionIds, alphaDone, betaDone) => {
-            const previews = sessionIds.map(
-              (sessionId) =>
-                document.querySelector<HTMLElement>(
-                  `[data-testid="v4-subagent-drilldown-${sessionId}"]`,
-                )?.textContent ?? "",
-            );
-            return (
-              previews.some((text) => text.includes(alphaDone)) &&
-              previews.some((text) => text.includes(betaDone))
-            );
-          },
-          runningChildIds,
-          ALPHA_DONE,
-          BETA_DONE,
-        ),
-      {
-        interval: 150,
+    // Обновление после открытия вкладок приходит в уже подписанный дочерний чат.
+    for (const [index, { sessionId, done }] of childViews.entries()) {
+      await $(`[data-side-pane-tab-id="${childTabIds[index]}"]`).click();
+      const childPane = $(childPaneSelector(sessionId));
+      await childPane.waitForDisplayed({ timeout: 10_000 });
+      await browser.waitUntil(async () => (await childPane.getText()).includes(done), {
         timeout: 15_000,
-        timeoutMsg: `${CASE_MARKER}: автоматические child previews не показали оба ответа`,
-      },
-    );
+        timeoutMsg: `${CASE_MARKER}: вкладка не показала итог после продолжения потока`,
+      });
+    }
 
     const waitingForRootSynthesis = await getV4PaneSnapshot();
     expect(waitingForRootSynthesis.canStop).toBe(true);
@@ -404,9 +350,10 @@ describe("SWARM-02: явный рой из обычного Composer", () => {
 
     await mkdir(artifactDir, { recursive: true });
     await writeFile(
-      resolve(artifactDir, "swarm-composer.json"),
+      resolve(artifactDir, `swarm-${entry}.json`),
       JSON.stringify(
         {
+          entry,
           capturedFixtureIds: capturedFixtures.map((item) => item.fixtureId),
           ...evidence,
         },
@@ -414,6 +361,6 @@ describe("SWARM-02: явный рой из обычного Composer", () => {
         2,
       ),
     );
-    await browser.saveScreenshot(resolve(artifactDir, "swarm-composer-completed.png"));
-  });
+    await browser.saveScreenshot(resolve(artifactDir, `swarm-${entry}-completed.png`));
+  }
 });

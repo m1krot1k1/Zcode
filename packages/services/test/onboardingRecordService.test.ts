@@ -302,7 +302,7 @@ describe("onboardingRecordService", () => {
 
     expect(await service.syncSettingsFromRecord()).toEqual({
       onboardingOccupation: "other",
-      proactiveSuggestionsEnabled: false,
+      proactiveSuggestionsEnabled: true,
       memoryEnabled: false,
     });
 

@@ -239,6 +239,8 @@ export function usePluginListController({
     isDesktop,
     isMacDesktop,
     isWindowsDesktop,
+    // 与 useSettingsPageShell 同一判定：桌面且非 mac/win 即 Linux。
+    isLinuxDesktop: Boolean(isDesktop && !isMacDesktop && !isWindowsDesktop),
     remoteSessionId: target?.remoteSessionId,
     remoteTarget: target?.remoteTarget,
     workspaceIdentity: target?.workspaceIdentity,

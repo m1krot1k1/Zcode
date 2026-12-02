@@ -34,7 +34,7 @@
       "kind": "main",
       "source": "synthetic",
       "timingPolicy": "controlled-stream",
-      "syntheticReason": "Separate local gate holds root synthesis before any text so the test can assert live child previews while the root remains running."
+      "syntheticReason": "Separate local gate holds root synthesis before any text so the test can assert live child tabs while the root remains running."
     }
   ]
 }

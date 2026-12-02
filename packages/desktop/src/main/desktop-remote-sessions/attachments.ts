@@ -120,6 +120,7 @@ export function createAttachmentBridge(
       workspacePath: descriptor.workspacePath,
       workspaceIdentity: descriptor.workspaceIdentity,
       ...(descriptor.workspacePurpose ? { workspacePurpose: descriptor.workspacePurpose } : {}),
+      ...(descriptor.codeIntelligence ? { codeIntelligence: true } : {}),
     });
     const { port1, port2 } = createMessageChannel();
     const previousAttachmentId = route.rendererAttachmentId;

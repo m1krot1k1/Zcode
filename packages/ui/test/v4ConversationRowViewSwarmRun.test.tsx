@@ -91,8 +91,9 @@ describe("ConversationRowView swarm row", () => {
     expect(renderSwarm(row)).toContain("Declared checks passed; semantic goal is unverified");
   });
 
-  it("shows actual child session IDs and opens the selected child in the side pane", () => {
+  it("shows actual roles and opens a real child without mounting inline previews", () => {
     const onOpenSubagentSession = vi.fn();
+    const acquire = vi.fn(() => ({ store: null, release: vi.fn() }));
     const childSessionIds = ["child-session-1", "child-session-2"];
     const row: SwarmRunRow = {
       rowId: 6,
@@ -122,7 +123,7 @@ describe("ConversationRowView swarm row", () => {
           V4ConversationContext.Provider,
           {
             value: {
-              layer: { acquire: vi.fn(() => ({ store: null, release: vi.fn() })) },
+              layer: { acquire },
             } as never,
           },
           createElement(ConversationRowView, {
@@ -133,29 +134,61 @@ describe("ConversationRowView swarm row", () => {
       ),
     );
 
-    expect(screen.getByLabelText("Child sessions").textContent).toContain("child-session-1");
-    expect(screen.getByLabelText("Child sessions").textContent).toContain("child-session-2");
-    expect(screen.getByTestId("swarm-child-role-child-session-1").textContent).toBe(
-      "Role: researcher",
+    const children = screen.getByLabelText("Child sessions");
+    expect(children.textContent).toContain("researcher");
+    expect(children.textContent).toContain("implementer");
+    expect(children.textContent).not.toContain("child-session-");
+    expect(screen.queryByTestId("swarm-child-output-toggle-child-session-2")).toBeNull();
+    expect(acquire).not.toHaveBeenCalled();
+    const childButton = screen.getByTestId(
+      testId(TID_V4_SUBAGENT_OPEN_SIDE_PANE, "child-session-2"),
     );
-    expect(screen.getByTestId("swarm-child-role-child-session-2").textContent).toBe(
-      "Role: implementer",
-    );
-    expect(
-      screen.getByTestId("swarm-child-output-toggle-child-session-2").getAttribute("aria-expanded"),
-    ).toBe("true");
-    fireEvent.click(screen.getByTestId(testId(TID_V4_SUBAGENT_OPEN_SIDE_PANE, "child-session-2")));
+    expect(childButton.getAttribute("aria-label")).toBe("Open implementer in the side pane");
+    fireEvent.click(childButton);
 
     expect(onOpenSubagentSession).toHaveBeenCalledWith({
       rootSessionId: "root-session-1",
       parentSessionId: "session-1",
       childSessionId: "child-session-2",
-      subagentType: "swarm-task",
-      title: "Swarm task 2",
+      subagentType: "implementer",
+      title: "implementer",
     });
   });
 
-  it("mounts live child outputs by default and lets each preview be collapsed", async () => {
+  it("opens legacy completed children in the mobile drawer when role metadata is absent", () => {
+    const onOpenSubagentSession = vi.fn();
+    const row: SwarmRunRow = {
+      rowId: 7,
+      turnId: "turn-1",
+      createdAt: 1_800_000_000_000,
+      createdAtSeq: 7,
+      kind: "swarmRun",
+      swarmRunId: "swarm-legacy",
+      status: "completed",
+      childSessionIds: ["legacy-child"],
+    };
+    render(
+      createElement(
+        ZCodeIntlProvider,
+        { initialLocale: "en-US" },
+        createElement(ConversationRowView, {
+          context: { ...context, compactForRemoteControl: true, onOpenSubagentSession },
+          row,
+        }),
+      ),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Open Swarm task 1 in the side pane" }));
+    expect(onOpenSubagentSession).toHaveBeenCalledWith({
+      rootSessionId: "session-1",
+      parentSessionId: "session-1",
+      childSessionId: "legacy-child",
+      subagentType: "swarm-task",
+      title: "Swarm task 1",
+    });
+  });
+
+  it("keeps live previews collapsible when a host has no side pane", async () => {
     const row: SwarmRunRow = {
       rowId: 9,
       turnId: "turn-1",

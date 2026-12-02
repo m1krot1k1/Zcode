@@ -98,7 +98,8 @@ describe("getTakeoverConfig: восстановление из реестра", 
     });
     const config = await service.getTakeoverConfig(workspace);
     expect(listMirrorProviders).not.toHaveBeenCalled();
-    expect(config.providers[0]).toMatchObject({ apiKey: "sk-saved", providerId: "mirror-saved" });
+    // 直接保存的 API key 走 raw-путь: mirror providerId 可能引用另一个 credential。
+    expect(config.providers[0]).toMatchObject({ apiKey: "sk-saved", providerId: null });
   });
 
   it("отдаёт пусто, если реестр недоступен", async () => {

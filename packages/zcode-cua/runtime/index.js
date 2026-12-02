@@ -110,6 +110,10 @@ export function createComputerUseRuntime(options = {}) {
     if (context.runtimeScope === "subagent") {
       return errorResult("not_authorized", "Computer Use is not available in subagent");
     }
+    if (context.remoteSessionId || context.clientMode === "web-remote-replayable" ||
+        context.deliveryKind === "web-remote-replayable") {
+      return errorResult("not_authorized", "Computer Use requires a local desktop session.");
+    }
     const session = sessionOf(context);
     if (session.stopped && toolName !== "request_access") {
       return errorResult(
@@ -135,7 +139,7 @@ export function createComputerUseRuntime(options = {}) {
     try {
       const args = input.arguments && typeof input.arguments === "object" ? input.arguments : {};
       const result = await fn.call(activeBackend, context, args, input.signal);
-      if (toolName === "request_access") session.stopped = false;
+      if (toolName === "request_access" && result?.isError !== true) session.stopped = false;
       if (toolName === "stop_computer_control") session.stopped = true;
       if (PASS_THROUGH_TOOLS.has(toolName)) return result;
       if (ACTION_TOOLS.has(toolName)) return actionResult(result ?? {});

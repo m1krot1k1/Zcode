@@ -1,7 +1,11 @@
 import { useCallback, useMemo, useState } from "react";
 import { LoaderCircle, Trash2 } from "lucide-react";
 import type { AppSettings } from "@zcode/shared";
-import { PROMPT_DEPTH_PROFILES, type PromptDepthProfile } from "@zcode/shared";
+import {
+  DEFAULT_APP_PROMPT_DEPTH_PROFILE,
+  PROMPT_DEPTH_PROFILES,
+  type PromptDepthProfile,
+} from "@zcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { SettingsGroupCard } from "@/settings/SettingsPageParts.js";
 import { useOptionalServices } from "@/hooks/useServices.js";
@@ -166,7 +170,7 @@ export function SettingsStage4Section({
 
   const show = (...keys: string[]) => matchesStage4Search(searchQuery, keys);
 
-  const promptDepth = settings.promptDepth ?? "standard";
+  const promptDepth = settings.promptDepth ?? DEFAULT_APP_PROMPT_DEPTH_PROFILE;
   const grouped = [
     show(
       "agent",

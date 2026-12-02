@@ -393,14 +393,17 @@ async function publishSwarmPlanningFallback(ctx: SwarmRunContext, summary: strin
   });
 }
 
-/**
- * Planner недоступен после transient retry. Передаём исходную задачу одному
- * orchestrator-узлу через штатный DAG runner, чтобы сохранить тот же журнал,
- * lineage и recovery-контракт, что у обычного плана.
- */
+const SWARM_FALLBACK_LABELS = {
+  planner_leaf: "Задача для одного исполнителя",
+  planner_invalid_plan: "План роя отклонён",
+  planner_request_failed: "Планировщик недоступен",
+} as const;
+
+/** Именованная роль использует тот же DAG runner, журнал и recovery, что и обычный план. */
 async function runSwarmNamedFallback(
   ctx: SwarmRunContext,
   role: SwarmFallbackRole,
+  label: string,
 ): Promise<SwarmOrchestratorFallbackOutcome> {
   const { runtime, loopState, policy, lifecycle, task } = ctx;
   const rootSessionID = getRootSessionIdForSwarm(ctx);
@@ -451,8 +454,9 @@ async function runSwarmNamedFallback(
   // 修复依据：先提交单节点图，再发布 running 并通过 DAG runner 保留 attempt journal。
   await commitSwarmRunGraph(ctx, graph, "Не удалось сохранить fallback-граф роя в журнале.");
   lifecycle.phase = "running";
+  // 原因：正常的 leaf 决策以前显示成 planner 故障。根据已知的路由原因显示状态，不渲染模型或传输错误正文。
   const fallbackSummary = (done: boolean) =>
-    `Планировщик недоступен; ${done ? "задачу выполнил" : "задача передана"} ${role}. Цель: ${goal}`;
+    `${label}. ${done ? "Задачу выполнил" : "Задача передана"} ${role}. Цель: ${goal}`;
   await publishSwarmRunUpdate(ctx, {
     swarmRunId: lifecycle.swarmRunId,
     status: "running",
@@ -555,10 +559,10 @@ export async function runRequiredSwarmFallback(
   ctx: SwarmRunContext,
   role: SwarmFallbackRole,
   reason: string,
-  diagnosticReason: string,
+  diagnosticReason: keyof typeof SWARM_FALLBACK_LABELS,
 ): Promise<boolean> {
   const { runtime, lifecycle } = ctx;
-  const fallback = await runSwarmNamedFallback(ctx, role);
+  const fallback = await runSwarmNamedFallback(ctx, role, SWARM_FALLBACK_LABELS[diagnosticReason]);
   if (fallback.status === "completed") {
     runtime.logger?.warn(`Swarm planner handed the task to the named ${role}`, {
       event: `swarm.planning.${role}_fallback`,

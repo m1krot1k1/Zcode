@@ -43,6 +43,7 @@ export function createHostWindowRuntime(): void {
     createId: randomUUID,
     onConnectionChanged: notifyProjectChange,
     resolveSourceServerId: (handle) => handle.capabilities?.sourceServerId,
+    resolveCodeIntelligence: (handle) => handle.capabilities?.codeIntelligence === true,
     shouldKeepConnectionAlive: (handle) => handle.capabilities?.persistentSourceConnection === true,
     prepareWorkspaceIdentity: async (handle, input) => {
       await prepareRemoteWorkspaceIdentity(
@@ -160,6 +161,7 @@ export function createHostWindowRuntime(): void {
             target: current.target,
             workspacePath: current.workspacePath,
             workspaceIdentity: current.workspaceIdentity,
+            ...(current.codeIntelligence ? { codeIntelligence: true } : {}),
             generation: current.generation,
           },
         });

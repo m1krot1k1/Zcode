@@ -16,7 +16,7 @@ import { proactiveSuggestionSettingsSchema } from "../proactive-suggestion/contr
 /** Агентное ядро: глубина рассуждений, рабочий контекст и авторемонт. */
 export const agentCoreAdvancedSettingsSchema = z
   .object({
-    enableAutoRepairLoop: z.boolean().default(false),
+    enableAutoRepairLoop: z.boolean().default(true),
     autoRepairLoopMaxIterations: z.number().int().min(1).max(12).default(4),
     autoRepairLoopMaxElapsedMs: z.number().int().min(10_000).max(900_000).default(180_000),
   })
@@ -91,7 +91,7 @@ export type BrowserAssistantSettings = z.infer<typeof browserAssistantSettingsSc
 
 export const stage4SettingsObjectSchema = z.object({
   agentCoreAdvanced: agentCoreAdvancedSettingsSchema.default({
-    enableAutoRepairLoop: false,
+    enableAutoRepairLoop: true,
     autoRepairLoopMaxIterations: 4,
     autoRepairLoopMaxElapsedMs: 180_000,
   }),

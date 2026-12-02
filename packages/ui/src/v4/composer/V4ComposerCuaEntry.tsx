@@ -14,7 +14,7 @@ import { useOptionalServices } from "@/hooks/useServices.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   supportsLocalMacCuaPermissionOnboarding,
-  supportsLocalWindowsCuaEntry,
+  supportsLocalNonMacCuaEntry,
 } from "@/lib/cuaPlatform.js";
 import {
   useCuaComposerEntry,
@@ -39,7 +39,7 @@ function V4ComposerCuaEntryImpl(props: V4ComposerCuaEntryProps) {
   const platformSupported =
     platform !== null &&
     services !== null &&
-    (supportsLocalMacCuaPermissionOnboarding(platform) || supportsLocalWindowsCuaEntry(platform));
+    (supportsLocalMacCuaPermissionOnboarding(platform) || supportsLocalNonMacCuaEntry(platform));
   if (!platformSupported) return null;
   return <V4ComposerCuaEntryMounted {...props} />;
 }

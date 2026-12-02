@@ -259,6 +259,41 @@ describe("reasoning level explicitness on resume", () => {
 });
 
 describe("root auto applies to a fresh session with a persisted default level", () => {
+  it("uses the strongest supported effort in max depth while honoring an explicit pin", async () => {
+    const observedLevels: Array<string | undefined> = [];
+    const runtime = createTestAgentRuntime(
+      createSessionId("runtime-root-max-depth"),
+      {
+        promptDepth: "max_reasoning",
+        modelSelection: createTestModelSelection("provider-a/model-a", { reasoningLevel: "low" }),
+        titleGeneration: { enabled: false },
+        workingDirectory: "/workspace/project",
+      },
+      {
+        eventStore: createTestSessionEventStore(),
+        modelFactory: createTestModelFactory({
+          reasoningLevels: ["off", "low", "xhigh"],
+          async generateText(_request, observation) {
+            observedLevels.push(observation.model.options.reasoningLevel);
+            return {
+              finishReason: "stop",
+              model: observation.model,
+              text: "done",
+              usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+            };
+          },
+        }),
+      },
+    );
+
+    await runtime.executeTurn("Привет");
+    runtime.setSessionModelSelection(
+      createTestModelSelection("provider-a/model-a", { reasoningLevel: "low" }),
+    );
+    await runtime.executeTurn("Спасибо");
+    expect(observedLevels).toEqual(["xhigh", "low"]);
+  });
+
   it("lowers max to low and emits the level in ModelSelected", async () => {
     const sessionId = createSessionId("runtime-root-auto-default-max");
     const eventStore = createTestSessionEventStore();

@@ -1,6 +1,7 @@
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  DEFAULT_PROACTIVE_TASK_SUGGESTIONS_ENABLED,
   onboardingDecisionSchema,
   onboardingRecordEntrySchema,
   onboardingRecordFileSchema,
@@ -202,13 +203,14 @@ export function createOnboardingRecordService(
         if (entry.userId === userId) latest = entry;
       }
       if (!latest) return null;
-      // 跳过页记 null：回填保守默认，与引导跳过写 settings 的行为一致（职业 other、偏好关）。
+      // 跳过项按产品默认值回填，保留明确记录的开启或关闭选择。
       // record 的 occupation 是非枚举字符串（职业列表会演进），窄化到 settings 的枚举；
       // 旧版本可能落过已收窄/未知的职业值，未知值回填 other，与推荐池的兜底一致。
       const occupation = appSettingsOccupationEnum.safeParse(latest.occupation);
       return {
         onboardingOccupation: (occupation.success ? occupation.data : null) ?? "other",
-        proactiveSuggestionsEnabled: latest.proactiveSuggestionsEnabled ?? false,
+        proactiveSuggestionsEnabled:
+          latest.proactiveSuggestionsEnabled ?? DEFAULT_PROACTIVE_TASK_SUGGESTIONS_ENABLED,
         memoryEnabled: latest.memoryEnabled ?? false,
       };
     },

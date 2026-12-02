@@ -49,6 +49,7 @@ interface ComputerUseSectionProps {
   isDesktop?: boolean;
   isMacDesktop?: boolean;
   isWindowsDesktop?: boolean;
+  isLinuxDesktop?: boolean;
   workspacePath?: string | null;
   workspaceIdentity?: string;
   remoteSessionId?: string | null;
@@ -61,6 +62,7 @@ export function ComputerUseSection({
   isDesktop = false,
   isMacDesktop,
   isWindowsDesktop = false,
+  isLinuxDesktop = false,
   workspacePath,
   workspaceIdentity,
   remoteSessionId,
@@ -77,21 +79,22 @@ export function ComputerUseSection({
     !remoteSessionId &&
     !remoteTarget &&
     !(workspaceIdentity?.trim() && isRemoteWorkspaceIdentity(workspaceIdentity.trim()));
-  // Windows 只复用插件总开关；macOS 才具备 TCC 权限、Helper 状态和附加设置能力。
+  // Windows 与 Linux 共用插件开关；只有 macOS 读取 TCC 和 Helper 状态。
   const supportsLocalMacWorkspace =
     !isWindowsDesktop &&
+    !isLinuxDesktop &&
     (isMacDesktop ?? supportsLocalMacCuaPermissionOnboarding(platform)) &&
     isLocalWorkspace;
-  const supportsLocalWindowsWorkspace = isWindowsDesktop && isLocalWorkspace;
-  const supportsComputerUseSettings = supportsLocalMacWorkspace || supportsLocalWindowsWorkspace;
   const availability = resolveComputerUseAvailability({
-    isDesktop: isDesktop || isWindowsDesktop || supportsLocalMacWorkspace,
+    isDesktop: isDesktop || isWindowsDesktop || isLinuxDesktop || supportsLocalMacWorkspace,
     isMacDesktop: isMacDesktop || supportsLocalMacWorkspace,
     isWindowsDesktop,
+    isLinuxDesktop,
     remoteSessionId,
     remoteTarget,
     workspaceIdentity,
   });
+  const supportsComputerUseSettings = availability.supported;
   // CUA 权限是 macOS 本机属性：仅完整 macOS 设置需要 Helper workspace 路径。
   const path = supportsLocalMacWorkspace ? (localWorkspacePath ?? workspacePath) : null;
   // 展示只跟 settled：fresh 每次查询开始都会落回 false，跟着它渲染会让授权按钮的文案
@@ -680,7 +683,7 @@ export function ComputerUseSection({
   };
 
   if (!supportsComputerUseSettings) {
-    // 远端 / Linux 环境若直接 return null，设置页只剩标题，会让用户误以为页面加载失败。
+    // 远端环境若直接 return null，设置页只剩标题，会让用户误以为页面加载失败。
     // 保留入口并明确能力边界，且不渲染任何会触发本地 CUA 写操作的控件。
     return (
       <div className="rounded-lg border border-warning/40 bg-warning/10 p-4 text-ui-base text-warning">

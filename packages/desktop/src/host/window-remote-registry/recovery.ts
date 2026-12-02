@@ -226,6 +226,8 @@ export async function replaceDisconnectedSessions<TServices, TCapabilities>(
       state: "connecting",
       sourceAvailability: "offline",
       sourceServerId: ctx.options.resolveSourceServerId?.(entry.handle) ?? previous.sourceServerId,
+      // 物理连接代换后能力可能变化；快照与 scoped port 必须跟随新连接。
+      codeIntelligence: ctx.options.resolveCodeIntelligence?.(entry.handle) === true,
       workspaceReady: Promise.resolve(),
       workspaceReadyState: "pending",
       cancelled: false,

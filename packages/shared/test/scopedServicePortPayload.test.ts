@@ -14,6 +14,9 @@ const validPayload = {
 describe("scopedServicePortPayloadSchema", () => {
   it("保留完整 remote workspace scope", () => {
     expect(scopedServicePortPayloadSchema.parse(validPayload)).toEqual(validPayload);
+    expect(
+      scopedServicePortPayloadSchema.parse({ ...validPayload, codeIntelligence: true }),
+    ).toMatchObject({ codeIntelligence: true });
   });
 
   it("拒绝缺失 scope 或携带未知字段的 payload", () => {
@@ -25,6 +28,10 @@ describe("scopedServicePortPayloadSchema", () => {
         ...validPayload,
         unexpectedScope: "remote:server:other:/remote/project",
       }).success,
+    ).toBe(false);
+    expect(
+      scopedServicePortPayloadSchema.safeParse({ ...validPayload, codeIntelligence: false })
+        .success,
     ).toBe(false);
   });
 });

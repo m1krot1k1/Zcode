@@ -96,7 +96,7 @@ export function useComposerPromptEnhance(
     ...(options.workspaceIdentity ? { workspaceIdentity: options.workspaceIdentity } : {}),
     ...(options.sessionId ? { sessionId: options.sessionId } : {}),
     target: COMPOSER_ENHANCE_TARGET.target,
-    style: COMPOSER_ENHANCE_TARGET.style,
+    style: enhancerSettings?.style ?? COMPOSER_ENHANCE_TARGET.style,
     ...(options.collaborationMode ? { collaborationMode: options.collaborationMode } : {}),
     ...(options.activeFilePaths ? { activeFilePaths: options.activeFilePaths } : {}),
   });

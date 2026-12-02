@@ -574,6 +574,7 @@ export function SettingsSectionContent({
           isDesktop={Boolean(isDesktop)}
           isMacDesktop={Boolean(isMacDesktop)}
           isWindowsDesktop={Boolean(isWindowsDesktop)}
+          isLinuxDesktop={shell.isLinuxDesktop}
           workspacePath={activeWorkspacePath}
           workspaceIdentity={activeWorkspaceIdentity}
           remoteSessionId={activeWorkspaceTab?.remoteSessionId}

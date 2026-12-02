@@ -48,6 +48,7 @@ export function resolveExplicitReasoningLevel(input: {
 
 export interface RootAutoEffortInput {
   prompt: string;
+  preferHighestLevel?: boolean;
   planEnabled?: boolean;
   /** Признак task_graph-подобной декомпозиции в запросе. */
   hasTaskGraph?: boolean;
@@ -110,9 +111,9 @@ export function resolveRootAutoEffort(input: RootAutoEffortInput): RootAutoEffor
   const score = scoreRootPrompt(input);
   const tier: RootAutoEffortTier = score === 0 ? "simple" : score <= 1 ? "normal" : "complex";
   let index = levels.length - 1;
-  if (tier === "simple") {
+  if (!input.preferHighestLevel && tier === "simple") {
     index = 0;
-  } else if (tier === "normal" && levels.length >= 3) {
+  } else if (!input.preferHighestLevel && tier === "normal" && levels.length >= 3) {
     index = levels.length - 2;
   }
   return { level: levels[index]!, tier, score };

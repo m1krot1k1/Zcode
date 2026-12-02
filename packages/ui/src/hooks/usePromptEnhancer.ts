@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { PromptEnhancerService } from "@zcode/services";
 import type { IDisposable } from "@zcode/rpc";
 import {
+  PROMPT_ENHANCE_DEFAULT_STYLE,
+  extractPromptMentions,
   type PromptEnhanceRequest,
   type PromptEnhanceResult,
   type PromptEnhanceStyle,
@@ -149,9 +151,10 @@ export function usePromptEnhancer(options: UsePromptEnhancerOptions) {
         ...(options.workspaceIdentity ? { workspaceIdentity: options.workspaceIdentity } : {}),
         ...(options.sessionId ? { sessionId: options.sessionId } : {}),
         target: options.target ?? "chat_user_prompt",
-        style: options.style ?? "structured_engineering",
+        style: options.style ?? PROMPT_ENHANCE_DEFAULT_STYLE,
         draftText: trimmed,
-        preservedMentions: [],
+        // 服务端只校验显式标记列表；空数组会让 UI 草稿中的文件/技能引用丢失。
+        preservedMentions: extractPromptMentions(trimmed),
         activeFilePaths: [...(options.activeFilePaths ?? [])].slice(0, 10),
         ...(options.collaborationMode ? { collaborationMode: options.collaborationMode } : {}),
       };

@@ -142,7 +142,8 @@ describe("swarm planner best-practice contract", () => {
     );
     expect(startPrompt).toContain("Entry mode: the user invoked /start");
     expect(startPrompt).toContain("Never create a node whose subagent_type is start");
-    expect(startPrompt).toContain("one task ledger");
+    expect(startPrompt).toContain("Create one node per independently valuable deliverable");
+    expect(startPrompt).toContain("Each node prompt assigns one deliverable");
     expect(startPrompt).toContain("independent verifier node");
 
     const buttonPrompt = buildSwarmPlannerPrompt("fix the build", [], [], { freeWorkerSlots: 3 });

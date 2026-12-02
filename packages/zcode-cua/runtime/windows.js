@@ -10,7 +10,7 @@
 const POWERSHELL = String.raw`
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-$raw = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ZCODE_CUA_ARGS_B64))
+$raw = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))
 $payload = $raw | ConvertFrom-Json
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
@@ -24,25 +24,82 @@ public static class ZCodeInput {
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, int data, UIntPtr extra);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr handle);
+  [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+  [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint count, INPUT[] inputs, int size);
+
+  [StructLayout(LayoutKind.Sequential)] private struct INPUT {
+    public uint type;
+    public InputValue value;
+  }
+  [StructLayout(LayoutKind.Explicit)] private struct InputValue {
+    [FieldOffset(0)] public KeyboardInput keyboard;
+    [FieldOffset(0)] public MouseInput mouse;
+  }
+  [StructLayout(LayoutKind.Sequential)] private struct KeyboardInput {
+    public ushort virtualKey, scanCode;
+    public uint flags, time;
+    public UIntPtr extra;
+  }
+  [StructLayout(LayoutKind.Sequential)] private struct MouseInput {
+    public int dx, dy;
+    public uint data, flags, time;
+    public UIntPtr extra;
+  }
+  private static INPUT Key(char character, bool released) {
+    var input = new INPUT();
+    input.type = 1;
+    if (character == '\n') input.value.keyboard.virtualKey = 13;
+    else {
+      input.value.keyboard.scanCode = character;
+      input.value.keyboard.flags = 4;
+    }
+    if (released) input.value.keyboard.flags |= 2;
+    return input;
+  }
+  public static bool TypeText(string text) {
+    var normalized = text.Replace("\r\n", "\n").Replace('\r', '\n');
+    if (normalized.Length == 0) return true;
+    var events = new INPUT[normalized.Length * 2];
+    for (var index = 0; index < normalized.Length; index++) {
+      events[index * 2] = Key(normalized[index], false);
+      events[index * 2 + 1] = Key(normalized[index], true);
+    }
+    return SendInput((uint)events.Length, events, Marshal.SizeOf(typeof(INPUT))) == events.Length;
+  }
 }
 "@
+[ZCodeInput]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null
 $AE = [System.Windows.Automation.AutomationElement]
 $Scope = [System.Windows.Automation.TreeScope]
 $Walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
 
-function Emit($value) { $value | ConvertTo-Json -Depth 10 -Compress; exit 0 }
+function Emit($value) { ConvertTo-Json -InputObject $value -Depth 10 -Compress; exit 0 }
 function Fail($code, $message) { Emit @{ error = @{ code = $code; message = $message } } }
 
+function WindowsForApp {
+  $condition = [System.Windows.Automation.PropertyCondition]::new($AE::ProcessIdProperty, [int]$payload.pid)
+  return ,($AE::RootElement.FindAll($Scope::Children, $condition))
+}
+
 function FindWindowElement {
-  $root = $AE::RootElement
-  $pidCondition = New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty, [int]$payload.pid)
-  $element = $root.FindFirst($Scope::Children, $pidCondition)
-  if ($null -eq $element) { return $null }
-  if ($null -ne $payload.windowIndex) {
-    $children = $element.FindAll($Scope::Children, [System.Windows.Automation.Condition]::TrueCondition)
-    if ($children.Count -gt [int]$payload.windowIndex) { return $children[[int]$payload.windowIndex] }
+  $windows = WindowsForApp
+  $index = [int]$payload.windowIndex
+  if ($index -ge $windows.Count) { return $null }
+  return $windows[$index]
+}
+
+function ActivateTargetWindow {
+  $window = FindWindowElement
+  if ($null -eq $window) { Fail "element_unavailable" "The selected window is unavailable. Observe the app again." }
+  $handle = [IntPtr]$window.Current.NativeWindowHandle
+  if ($handle -eq [IntPtr]::Zero) { Fail "action_unavailable" "The selected window has no native handle." }
+  if ([ZCodeInput]::GetForegroundWindow() -ne $handle) {
+    [ZCodeInput]::SetForegroundWindow($handle) | Out-Null
+    if ([ZCodeInput]::GetForegroundWindow() -ne $handle) {
+      Fail "foreground_required" "Windows did not activate the selected window. Bring it to the foreground and try again."
+    }
   }
-  return $element
+  return $window
 }
 
 function DescribeElement($element, $index, $depth, $path) {
@@ -125,6 +182,7 @@ function MouseClick([int]$x, [int]$y, [string]$button, [int]$count) {
   [ZCodeInput]::SetCursorPos($x, $y) | Out-Null
   $down = 0x0002; $up = 0x0004
   if ($button -eq "right") { $down = 0x0008; $up = 0x0010 }
+  if ($button -eq "middle") { $down = 0x0020; $up = 0x0040 }
   for ($i = 0; $i -lt $count; $i++) {
     [ZCodeInput]::mouse_event($down, 0, 0, 0, [UIntPtr]::Zero)
     [ZCodeInput]::mouse_event($up, 0, 0, 0, [UIntPtr]::Zero)
@@ -142,13 +200,11 @@ try {
     $apps = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object {
       @{ pid = $_.Id; name = $_.ProcessName; bundle_id = $null; active = ($_.MainWindowHandle -eq ([ZCodeInput]::GetForegroundWindow())) }
     }
-    Emit $apps
+    Emit @($apps)
   }
   if ($action -eq "list_windows") {
     $windows = @()
-    $root = $AE::RootElement
-    $pidCondition = New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty, [int]$payload.pid)
-    $elements = $root.FindAll($Scope::Children, $pidCondition)
+    $elements = WindowsForApp
     for ($i = 0; $i -lt $elements.Count; $i++) {
       $element = $elements[$i]
       $title = ""
@@ -161,13 +217,16 @@ try {
   }
   if ($action -eq "observe") {
     $window = FindWindowElement
-    if ($null -eq $window) { Emit @{ notRunning = $true }; }
-    $elements = ObserveWindow $window
+    if ($null -eq $window) {
+      Fail "element_unavailable" "The selected app has no matching open window. List windows again."
+    }
+    $elements = @(ObserveWindow $window)
     $rect = $null
     try { $r = $window.Current.BoundingRectangle; $rect = @([int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height) } catch {}
+    $index = [int]$payload.windowIndex
     Emit @{
       app = @{ pid = [int]$payload.pid; name = [string]$payload.name; bundle_id = $null }
-      window = @{ window_id = "win-0"; index = 0; title = ""; bounds = $rect }
+      window = @{ window_id = "win-$index"; index = $index; title = $window.Current.Name; bounds = $rect }
       elements = $elements
     }
   }
@@ -188,10 +247,12 @@ try {
     Emit @{ ok = $ok }
   }
   if ($action -eq "click") {
+    $null = ActivateTargetWindow
     MouseClick ([int]$payload.x) ([int]$payload.y) ([string]$payload.button) ([int]$payload.count)
     Emit @{ ok = $true }
   }
   if ($action -eq "drag") {
+    $null = ActivateTargetWindow
     [ZCodeInput]::SetCursorPos([int]$payload.fromX, [int]$payload.fromY) | Out-Null
     [ZCodeInput]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
     Start-Sleep -Milliseconds 80
@@ -200,30 +261,35 @@ try {
     Emit @{ ok = $true }
   }
   if ($action -eq "scroll") {
+    $null = ActivateTargetWindow
     [ZCodeInput]::SetCursorPos([int]$payload.x, [int]$payload.y) | Out-Null
     $amount = [int]$payload.amount
-    [ZCodeInput]::mouse_event(0x0800, 0, 0, $amount, [UIntPtr]::Zero)
+    $flag = if ($payload.horizontal) { 0x1000 } else { 0x0800 }
+    [ZCodeInput]::mouse_event($flag, 0, 0, $amount, [UIntPtr]::Zero)
     Emit @{ ok = $true }
   }
   if ($action -eq "type") {
-    SendKeysText ([string]$payload.text)
+    $null = ActivateTargetWindow
+    if (-not [ZCodeInput]::TypeText([string]$payload.text)) { Fail "action_unavailable" "Windows blocked or interrupted keyboard input." }
     Emit @{ ok = $true }
   }
   if ($action -eq "key") {
+    $null = ActivateTargetWindow
     SendKeysText ([string]$payload.chord)
     Emit @{ ok = $true }
   }
   if ($action -eq "screenshot") {
-    $window = FindWindowElement
-    if ($null -eq $window) { Emit @{ error = @{ code = "element_unavailable"; message = "target window is unavailable" } } }
+    $window = ActivateTargetWindow
     $r = $window.Current.BoundingRectangle
     $bitmap = New-Object System.Drawing.Bitmap([int]$r.Width, [int]$r.Height)
-    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-    $graphics.CopyFromScreen([int]$r.X, [int]$r.Y, 0, 0, $bitmap.Size)
-    $path = Join-Path $env:TEMP ("zcode-cua-" + [Guid]::NewGuid().ToString("N") + ".png")
-    $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
-    $graphics.Dispose(); $bitmap.Dispose()
-    Emit @{ path = $path }
+    try {
+      $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+      try {
+        $graphics.CopyFromScreen([int]$r.X, [int]$r.Y, 0, 0, $bitmap.Size)
+        $bitmap.Save([string]$payload.path, [System.Drawing.Imaging.ImageFormat]::Png)
+      } finally { $graphics.Dispose() }
+    } finally { $bitmap.Dispose() }
+    Emit @{ ok = $true; origin = @([int]$r.X, [int]$r.Y); size = @([int]$r.Width, [int]$r.Height) }
   }
   if ($action -eq "launch") {
     $name = [string]$payload.name
@@ -235,6 +301,7 @@ try {
     Emit @{ pid = $(if ($null -ne $process) { $process.Id } else { $null }) }
   }
   if ($action -eq "paste") {
+    $null = ActivateTargetWindow
     [System.Windows.Forms.Clipboard]::SetText([string]$payload.text)
     Start-Sleep -Milliseconds 100
     [System.Windows.Forms.SendKeys]::SendWait("^v")
@@ -251,11 +318,13 @@ try {
 }
 `;
 
-import { readFileSync } from "node:fs";
-import { runPowerShell } from "./exec.js";
+import { readFile } from "node:fs/promises";
+import { runPowerShell, withScratchRaster } from "./exec.js";
 import { CuaRuntimeError } from "./result.js";
 import {
-  appRefLabel,
+  attachPngFrame,
+  coordinateFromFrame,
+  findObservation,
   formatAxTree,
   kindForRole,
   makeStateId,
@@ -263,6 +332,8 @@ import {
   parseAppRef,
   parseKeyChord,
   parseTarget,
+  rememberObservation,
+  resolveWindowIndex,
   truncate,
 } from "./tools.js";
 
@@ -270,7 +341,7 @@ async function ps(payload) {
   const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64");
   const result = await runPowerShell(POWERSHELL, {
     timeoutMs: 30_000,
-    env: { ZCODE_CUA_ARGS_B64: encoded },
+    input: encoded,
   });
   if (result.code !== 0) {
     throw new CuaRuntimeError("internal", result.stderr.trim() || "PowerShell Computer Use call failed");
@@ -289,10 +360,6 @@ async function ps(payload) {
   return parsed;
 }
 
-function observationKey(app) {
-  return app?.pid ? `pid:${app.pid}` : "last";
-}
-
 export function createWindowsBackend() {
   const sessions = new Map();
   const serial = { value: 0 };
@@ -300,7 +367,7 @@ export function createWindowsBackend() {
   const sessionOf = (context) => {
     let session = sessions.get(context.sessionId);
     if (!session) {
-      session = { observations: new Map(), last: undefined, stopped: false };
+      session = { observations: new Map() };
       sessions.set(context.sessionId, session);
     }
     return session;
@@ -323,11 +390,11 @@ export function createWindowsBackend() {
     return { pid: match.pid, name: match.name };
   }
 
-  async function observe(context, args) {
-    const session = sessionOf(context);
+  async function observe(args) {
     const ref = parseAppRef(args.app_ref);
     const app = await resolveApp(ref);
-    const payload = await ps({ action: "observe", pid: app.pid, name: app.name, windowIndex: 0 });
+    const windowIndex = resolveWindowIndex(ref.window_id);
+    const payload = await ps({ action: "observe", pid: app.pid, name: app.name, windowIndex });
     if (payload.notRunning) {
       throw new CuaRuntimeError("launch_failed", "target app is not running");
     }
@@ -336,23 +403,26 @@ export function createWindowsBackend() {
       app: payload.app,
       window: payload.window,
       elements: payload.elements ?? [],
-      stateId: makeStateId("win", app.pid, 0, nextSerial(serial)),
-      frameId: makeStateId("frame", app.pid, 0, nextSerial(serial)),
+      windowIndex,
+      stateId: makeStateId("win", app.pid, windowIndex, nextSerial(serial)),
+      frameId: makeStateId("frame", app.pid, windowIndex, nextSerial(serial)),
       origin: windowBounds ? [windowBounds[0], windowBounds[1]] : [0, 0],
       size: windowBounds ? [windowBounds[2], windowBounds[3]] : [0, 0],
       scale: 1,
     };
-    session.observations.set(observationKey(observation.app), observation);
-    session.last = observation;
     return observation;
   }
 
-  const observationFor = (context, appRef) => {
-    const session = sessionOf(context);
-    const ref = parseAppRef(appRef);
-    if (ref.pid) return session.observations.get(`pid:${ref.pid}`) ?? session.last;
-    return session.last;
-  };
+  const observationFor = (context, appRef) =>
+    findObservation(sessionOf(context).observations.values(), parseAppRef(appRef));
+
+  // 所有桌面输入都使用观察时的同一个顶层窗口，避免点击或键入到 PowerShell
+  // 启动前恰好位于前台的其他程序。
+  const dispatch = (observation, args) => ps({
+    ...args,
+    pid: observation.app.pid,
+    windowIndex: observation.windowIndex,
+  });
 
   const elementOf = (observation, index) => {
     const element = observation?.elements?.[index];
@@ -366,9 +436,8 @@ export function createWindowsBackend() {
   };
 
   async function elementAction(observation, element, kind, extra = {}) {
-    const payload = await ps({
+    const payload = await dispatch(observation, {
       action: "element",
-      pid: observation.app.pid,
       path: element.path,
       kind,
       ...extra,
@@ -380,7 +449,7 @@ export function createWindowsBackend() {
   }
 
   async function centerOf(observation, element) {
-    const payload = await ps({ action: "center", pid: observation.app.pid, path: element.path });
+    const payload = await dispatch(observation, { action: "center", path: element.path });
     if (payload.notFound || !Array.isArray(payload.bounds)) {
       throw new CuaRuntimeError("element_unavailable", "The element has no clickable bounds.");
     }
@@ -407,7 +476,7 @@ export function createWindowsBackend() {
     },
 
     async getAppState(context, args) {
-      const observation = await observe(context, args);
+      const observation = await observe(args);
       let screenshot;
       if (args.include_screenshot) screenshot = await this.screenshot(observation);
       const text = formatAxTree(
@@ -416,12 +485,10 @@ export function createWindowsBackend() {
         observation.elements,
       );
       const content = [{ type: "text", text }];
-      if (screenshot?.bytes) {
-        content.push({ type: "image", data: screenshot.bytes.toString("base64"), mimeType: "image/png" });
-        content.push({ type: "text", text: JSON.stringify({ image_ref: { frame_id: observation.frameId } }) });
-      } else if (args.include_screenshot) {
-        content.push({ type: "text", text: `[screenshot unavailable: ${screenshot?.reason ?? "unknown"}]` });
-      }
+      const hasImage = Boolean(screenshot?.bytes && attachPngFrame(content, observation, screenshot.bytes));
+      const reason = screenshot?.reason ?? "screen capture returned an invalid image";
+      if (args.include_screenshot && !hasImage) content.push({ type: "text", text: `[screenshot unavailable: ${reason}]` });
+      rememberObservation(sessionOf(context).observations, observation, args.include_screenshot);
       return {
         content,
         structuredContent: {
@@ -439,27 +506,30 @@ export function createWindowsBackend() {
           })),
           text,
           snapshot_mode: "full",
-          ...(screenshot?.bytes ? { frame_id: observation.frameId, scale: 1 } : {}),
-          ...(args.include_screenshot && !screenshot?.bytes ? { non_actionable_reason: screenshot?.reason } : {}),
+          ...(hasImage ? { frame_id: observation.frameId, scale: observation.scale } : {}),
+          ...(args.include_screenshot && !hasImage ? { non_actionable_reason: reason } : {}),
         },
       };
     },
 
     async screenshot(observation) {
-      const payload = await ps({ action: "screenshot", pid: observation.app.pid });
-      if (!payload.path) return { reason: "screen capture failed" };
-      try {
-        return { bytes: readFileSync(payload.path), mimeType: "image/png" };
-      } catch (error) {
-        return { reason: error instanceof Error ? error.message : String(error) };
-      }
+      return withScratchRaster(async (path) => {
+        try {
+          const result = await dispatch(observation, { action: "screenshot", path });
+          observation.origin = result.origin;
+          observation.size = result.size;
+          return { bytes: await readFile(path) };
+        } catch (error) {
+          return { reason: error instanceof Error ? error.message : String(error) };
+        }
+      });
     },
 
     async leftClick(context, args) {
       const observation = observationFor(context, args.app_ref);
       if (!observation) throw new CuaRuntimeError("element_unavailable", "Call get_app_state first.");
       const target = parseTarget(args.target, "target");
-      const button = args.mouse_button === "right" ? "right" : "left";
+      const button = args.mouse_button === "right" ? "right" : args.mouse_button === "middle" ? "middle" : "left";
       const count = Number.isInteger(args.click_count) ? Math.max(1, Math.min(3, args.click_count)) : 1;
       if (target.type === "element") {
         const element = elementOf(observation, target.index);
@@ -468,11 +538,12 @@ export function createWindowsBackend() {
           return {};
         } catch {
           const point = await centerOf(observation, element);
-          await ps({ action: "click", x: Math.round(point.x), y: Math.round(point.y), button, count });
+          await dispatch(observation, { action: "click", x: Math.round(point.x), y: Math.round(point.y), button, count });
           return {};
         }
       }
-      await ps({ action: "click", x: target.x, y: target.y, button, count });
+      const point = coordinateFromFrame(observation, target);
+      await dispatch(observation, { action: "click", ...point, button, count });
       return {};
     },
 
@@ -484,7 +555,9 @@ export function createWindowsBackend() {
       if (from.type !== "coordinate" || to.type !== "coordinate") {
         throw new CuaRuntimeError("unimplemented", "Use raster coordinates for dragging on Windows.");
       }
-      await ps({ action: "drag", fromX: from.x, fromY: from.y, toX: to.x, toY: to.y });
+      const start = coordinateFromFrame(observation, from);
+      const end = coordinateFromFrame(observation, to);
+      await dispatch(observation, { action: "drag", fromX: start.x, fromY: start.y, toX: end.x, toY: end.y });
       return {};
     },
 
@@ -495,18 +568,19 @@ export function createWindowsBackend() {
       const direction = String(args.scroll_direction ?? "down").toLowerCase();
       const amount = Math.max(1, Math.min(100, Number(args.scroll_amount ?? 1) || 1));
       let point;
-      if (target.type === "coordinate") point = { x: target.x, y: target.y };
+      if (target.type === "coordinate") point = coordinateFromFrame(observation, target);
       else point = await centerOf(observation, elementOf(observation, target.index));
       const wheel =
-        direction === "down" || direction === "right" ? -Math.round(amount * 120) : Math.round(amount * 120);
-      await ps({ action: "scroll", x: Math.round(point.x), y: Math.round(point.y), amount: wheel });
+        direction === "down" || direction === "left" ? -Math.round(amount * 120) : Math.round(amount * 120);
+      const horizontal = direction === "left" || direction === "right";
+      await dispatch(observation, { action: "scroll", x: Math.round(point.x), y: Math.round(point.y), amount: wheel, horizontal });
       return {};
     },
 
     async typeText(context, args) {
       const observation = observationFor(context, args.app_ref);
       if (!observation) throw new CuaRuntimeError("element_unavailable", "Call get_app_state before typing.");
-      await ps({ action: "type", text: String(args.text ?? "") });
+      await dispatch(observation, { action: "type", text: String(args.text ?? "") });
       return {};
     },
 
@@ -536,7 +610,7 @@ export function createWindowsBackend() {
       const key = /^f([1-9]|1[0-2])$/u.test(chord.key)
         ? `{F${chord.key.slice(1)}}`
         : (special[chord.key] ?? chord.key.toUpperCase());
-      await ps({ action: "key", chord: `${modifiers}${key}` });
+      await dispatch(observation, { action: "key", chord: `${modifiers}${key}` });
       return {};
     },
 
@@ -573,7 +647,7 @@ export function createWindowsBackend() {
     async paste(context, args) {
       const observation = observationFor(context, args.app_ref);
       if (!observation) throw new CuaRuntimeError("element_unavailable", "Call get_app_state before pasting.");
-      await ps({ action: "paste", text: String(args.text ?? "") });
+      await dispatch(observation, { action: "paste", text: String(args.text ?? "") });
       return {};
     },
 
@@ -596,9 +670,7 @@ export function createWindowsBackend() {
 
     async stopComputerControl(context) {
       const session = sessionOf(context);
-      session.stopped = true;
       session.observations.clear();
-      session.last = undefined;
       return {};
     },
 

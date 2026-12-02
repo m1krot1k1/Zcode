@@ -8,12 +8,10 @@ import type {
   ProjectServices,
   ProviderServices,
 } from "./bundles.js";
-import { BROKER_SOCKET_ENV, BROKER_UNAVAILABLE_ENV } from "#src/cua-permission-broker/index.js";
 import {
-  getStableCuaPipeName,
-  resolveStableCuaWinRecipe,
-} from "#src/cua-permission-broker/stableCuaTransport.js";
-import { shouldEnableCuaOperationStateReporter } from "./cua-helpers.js";
+  resolveOpenComputerUseLaunchEnv,
+  shouldEnableCuaOperationStateReporter,
+} from "./cua-helpers.js";
 import { createOfficialMcpAuthHeadersResolver } from "../official-mcp/officialMcpCredentials.js";
 import {
   buildAgentEndpointOriginEnv,
@@ -32,19 +30,18 @@ import {
   createNodeProviderRuntimePathEnv,
 } from "@zcode/provider-node";
 import {
+  DEFAULT_APP_PROMPT_DEPTH_PROFILE,
+  DEFAULT_APP_TOOL_SEARCH_MODE,
   DEFAULT_ZCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
   OFFICIAL_MCP_DEV_TRUSTED_ORIGINS_ENV,
   projectStage4SettingsToSessionPreferences,
   resolvePromptDepthProfile,
   resolveStage4Settings,
-  ZCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY,
   channelReplyHostRequestSchema,
   channelReplyResultSchema,
   createOfficialMcpTrustedOriginRegistry,
   getCapturedZCodeAgentTelemetryEnv,
 } from "@zcode/shared";
-import { resolveBrokerSocketPath } from "@zcode/zcode-cua/broker/socketPath";
-import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { getAppConfigDir as resolveAppConfigDir } from "../paths.js";
 
@@ -230,37 +227,6 @@ export function createAgentServices(
             httpProxyList: settings.httpProxyList,
             noProxy: settings.httpProxyNoProxy,
           };
-      const cuaPluginEnabled = isCuaEnabledForContext(context);
-      let cuaProductHelperEnv: Record<string, string> = {};
-      // Linux uses the same open runtime: it never needs a Helper socket, but the
-      // node_repl host only creates a runtime when this env is present.
-      if (
-        cuaPluginEnabled &&
-        (process.platform === "darwin" ||
-          process.platform === "win32" ||
-          process.platform === "linux")
-      ) {
-        const brokerSocket =
-          process.platform === "win32" ? getStableCuaPipeName() : resolveBrokerSocketPath();
-        cuaProductHelperEnv = {
-          [BROKER_SOCKET_ENV]: brokerSocket,
-          [ZCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY]: randomBytes(16).toString("hex"),
-        };
-        if (process.platform === "win32") {
-          const recipe = await resolveStableCuaWinRecipe();
-          if (recipe) {
-            cuaProductHelperEnv["ZCODE_CUA_WIN_HELPER_RECIPE"] = JSON.stringify({
-              ...recipe,
-              hostPid: process.pid,
-            });
-          } else {
-            cuaProductHelperEnv = {
-              [BROKER_UNAVAILABLE_ENV]:
-                "broker_unavailable: windows helper recipe could not be resolved",
-            };
-          }
-        }
-      }
       const telemetryEnv = getCapturedZCodeAgentTelemetryEnv();
       const telemetryConfigured = Boolean(
         telemetryEnv.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT || telemetryEnv.OTEL_EXPORTER_OTLP_ENDPOINT,
@@ -292,7 +258,11 @@ export function createAgentServices(
         ),
         // broker 凭据（socket/token）注入 agent spawn env，让内置 zcode-cua plugin 的
         // computer-use MCP server 经 __zcode-plugin-host 恢复 token 后连上 broker。
-        ...cuaProductHelperEnv,
+        ...resolveOpenComputerUseLaunchEnv({
+          serviceAuthorityMode: options?.serviceAuthorityMode,
+          workspaceIdentity: context.workspaceIdentity,
+          pluginEnabled: isCuaEnabledForContext(context),
+        }),
         ...buildAgentTelemetrySpawnEnv({
           deviceMid: telemetryDeviceMid,
           runtimeSurface: options?.agentTelemetry?.runtimeSurface ?? "remote_workspace_host",
@@ -325,7 +295,9 @@ export function createAgentServices(
             return {
               askUserQuestionAutoResolutionEnabled:
                 settings.askUserQuestionAutoResolutionEnabled !== false,
-              promptDepth: resolvePromptDepthProfile(settings.promptDepth),
+              promptDepth: resolvePromptDepthProfile(
+                settings.promptDepth ?? DEFAULT_APP_PROMPT_DEPTH_PROFILE,
+              ),
               autoRepairLoopEnabled: stage4Runtime.enableAutoRepairLoop,
               autoRepairLoopLimits: stage4Runtime.autoRepairLoopLimits,
               sandboxMode: stage4.sandboxSettings.mode,
@@ -339,7 +311,7 @@ export function createAgentServices(
               chatAutocompleteEnabled: stage4.chatAutocompleteSettings.enabled,
               promptEnhancerEnabled: stage4.promptEnhancerSettings.enabled,
               nativeSearchEnhancementsEnabled: settings.nativeSearchEnhancementsEnabled !== false,
-              toolSearchMode: settings.toolSearchMode ?? "off",
+              toolSearchMode: settings.toolSearchMode ?? DEFAULT_APP_TOOL_SEARCH_MODE,
               workspaceBoundary: settings.workspaceBoundary ?? "allow",
               memoryEnabled: settings.memoryEnabled === true,
               modelContextBudgetStrategy,

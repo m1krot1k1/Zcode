@@ -3,20 +3,17 @@
  *
  * Accessibility work goes through `osascript -l JavaScript` (System Events), so
  * it works without an installed Helper and attributes TCC to the process that
- * spawned the agent. Mouse injection uses a tiny compiled Swift program because
- * AppleScript cannot drag or scroll reliably. Screenshots use `screencapture`
- * and need the Screen Recording permission; without it the accessibility tree
- * still works, and the screenshot failure is reported with a reason the model
- * can act on.
+ * spawned the agent. Pointer events use the Core Graphics APIs bridged by
+ * the system's JXA runtime. Screenshots use the system screencapture executable.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createHash } from "node:crypto";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { commandExists, copyToClipboard, run, runOsascript } from "./exec.js";
+import { readFile } from "node:fs/promises";
+import { copyToClipboard, run, runOsascript, withScratchRaster } from "./exec.js";
 import { CuaRuntimeError } from "./result.js";
 import {
   appRefLabel,
+  attachPngFrame,
+  coordinateFromFrame,
+  findObservation,
   classifyScreenCaptureFailure,
   formatAxTree,
   kindForRole,
@@ -25,7 +22,8 @@ import {
   parseAppRef,
   parseKeyChord,
   parseTarget,
-  truncate,
+  rememberObservation,
+  resolveWindowIndex,
 } from "./tools.js";
 
 const MAX_ELEMENTS = 500;
@@ -73,6 +71,9 @@ async function jxa(source, args = {}) {
   const result = await runOsascript(script);
   if (result.code !== 0) {
     const stderr = result.stderr.trim();
+    if (/-1743|not authorized to send apple events/iu.test(stderr)) {
+      throw new CuaRuntimeError("permission_denied", "Allow ZCode to control System Events in System Settings › Privacy & Security › Automation.");
+    }
     if (/not allowed assistive access|-1719|-25211|-1002/iu.test(stderr)) {
       throw new CuaRuntimeError(
         "permission_denied",
@@ -119,7 +120,10 @@ if (windowFacts.length === 0) {
   JSON.stringify({ app: facts, windows: [], noWindow: true });
 } else {
 const requested = Number.isInteger(__ARGS.windowIndex) ? __ARGS.windowIndex : 0;
-const windowIndex = windowFacts[requested] ? requested : 0;
+if (!windowFacts[requested]) {
+  JSON.stringify({ app: facts, noWindow: true });
+} else {
+const windowIndex = requested;
 const win = windows[windowIndex];
 const elements = [];
 let truncated = false;
@@ -166,6 +170,7 @@ JSON.stringify({
   elements,
   truncated,
 });
+}
 }
 }
 `;
@@ -333,104 +338,58 @@ const KEY_CODES = {
   f12: 111,
 };
 
-const SWIFT_INPUT = `
-import Foundation
-import ApplicationServices
-import CoreGraphics
-
-let args = CommandLine.arguments
-func num(_ index: Int) -> Double { Double(args[index]) ?? 0 }
-if !AXIsProcessTrusted() {
-  FileHandle.standardError.write(Data("accessibility permission is not granted\\n".utf8))
-  exit(3)
+// 指针输入原先在客户端临时编译 Swift，未安装 Xcode 工具链时观察正常、
+// 点击失效。JXA 直接调用系统 Core Graphics，保持系统辅助功能授权检查。
+const POINTER_INPUT = `
+ObjC.import("ApplicationServices");
+ObjC.import("Foundation");
+const { kind, point, end, button, count, dy, dx } = __ARGS;
+function emit(type, target, mouseButton, clicks) {
+  const event = $.CGEventCreateMouseEvent(null, Number(type),
+    $.CGPointMake(target.x, target.y), Number(mouseButton));
+  if (clicks) $.CGEventSetIntegerValueField(event, Number($.kCGMouseEventClickState), clicks);
+  $.CGEventPost(Number($.kCGHIDEventTap), event);
 }
-func mouse(_ type: CGEventType, _ point: CGPoint, _ button: CGMouseButton) {
-  CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button)?.post(tap: .cghidEventTap)
-}
-let command = args.count > 1 ? args[1] : ""
-switch command {
-case "click":
-  let point = CGPoint(x: num(2), y: num(3))
-  let count = max(1, Int(args.count > 4 ? args[4] : "1") ?? 1)
-  let buttonName = args.count > 5 ? args[5] : "left"
-  let button: CGMouseButton = buttonName == "right" ? .right : (buttonName == "middle" ? .center : .left)
-  let down: CGEventType = button == .right ? .rightMouseDown : (button == .center ? .otherMouseDown : .leftMouseDown)
-  let up: CGEventType = button == .right ? .rightMouseUp : (button == .center ? .otherMouseUp : .leftMouseUp)
-  for index in 1...count {
-    mouse(.mouseMoved, point, button)
-    mouse(down, point, button)
-    mouse(up, point, button)
-    if index < count { usleep(80_000) }
+if (!$.AXIsProcessTrusted()) {
+  JSON.stringify({ denied: true });
+} else {
+  const mouseButton = button === "right" ? $.kCGMouseButtonRight
+    : button === "middle" ? $.kCGMouseButtonCenter : $.kCGMouseButtonLeft;
+  emit($.kCGEventMouseMoved, point, mouseButton);
+  if (kind === "click") {
+    const down = button === "right" ? $.kCGEventRightMouseDown
+      : button === "middle" ? $.kCGEventOtherMouseDown : $.kCGEventLeftMouseDown;
+    const up = button === "right" ? $.kCGEventRightMouseUp
+      : button === "middle" ? $.kCGEventOtherMouseUp : $.kCGEventLeftMouseUp;
+    for (let click = 1; click <= count; click += 1) {
+      emit(down, point, mouseButton, click);
+      emit(up, point, mouseButton, click);
+      if (click < count) $.NSThread.sleepForTimeInterval(0.08);
+    }
+  } else if (kind === "drag") {
+    emit($.kCGEventLeftMouseDown, point, mouseButton);
+    try {
+      const steps = 12;
+      for (let step = 1; step <= steps; step += 1) {
+        const t = step / steps;
+        emit($.kCGEventLeftMouseDragged, {
+          x: point.x + (end.x - point.x) * t,
+          y: point.y + (end.y - point.y) * t,
+        }, mouseButton);
+        $.NSThread.sleepForTimeInterval(0.015);
+      }
+    } finally {
+      emit($.kCGEventLeftMouseUp, end, mouseButton);
+    }
+  } else if (kind === "scroll") {
+    const event = $.CGEventCreateScrollWheelEvent2(null, Number($.kCGScrollEventUnitPixel), 2, dy, dx, 0);
+    $.CGEventPost(Number($.kCGHIDEventTap), event);
   }
-case "drag":
-  let from = CGPoint(x: num(2), y: num(3))
-  let to = CGPoint(x: num(4), y: num(5))
-  mouse(.mouseMoved, from, .left)
-  mouse(.leftMouseDown, from, .left)
-  let steps = 12
-  for index in 1...steps {
-    let t = Double(index) / Double(steps)
-    let point = CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)
-    mouse(.leftMouseDragged, point, .left)
-    usleep(15_000)
-  }
-  mouse(.leftMouseUp, to, .left)
-case "scroll":
-  let point = CGPoint(x: num(2), y: num(3))
-  mouse(.mouseMoved, point, .left)
-  let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
-                      wheel1: Int32(num(4)), wheel2: Int32(num(5)), wheel3: 0)
-  event?.post(tap: .cghidEventTap)
-default:
-  exit(2)
+  JSON.stringify({ ok: true });
 }
 `;
 
-function createInputHelper() {
-  let compiling = null;
-  const sourceHash = createHash("sha256").update(SWIFT_INPUT).digest("hex").slice(0, 16);
-  const directory = join(tmpdir(), "zcode-cua-input");
-  const binary = join(directory, `input-${process.arch}-${sourceHash}`);
-  const source = join(directory, `input-${sourceHash}.swift`);
-  return async function ensure() {
-    if (existsSync(binary)) return binary;
-    if (compiling) return compiling;
-    compiling = (async () => {
-      if (!(await commandExists("swiftc"))) {
-        throw new CuaRuntimeError(
-          "cua_unavailable",
-          "swiftc is required for mouse input on macOS. Install the Xcode Command Line Tools.",
-        );
-      }
-      mkdirSync(directory, { recursive: true });
-      writeFileSync(source, SWIFT_INPUT, "utf8");
-      const result = await run("swiftc", ["-O", "-o", binary, source], { timeoutMs: 120_000 });
-      if (result.code !== 0) {
-        throw new CuaRuntimeError(
-          "cua_unavailable",
-          `Could not compile the macOS input helper: ${truncate(result.stderr, 400)}`,
-        );
-      }
-      return binary;
-    })().finally(() => {
-      compiling = null;
-    });
-    return compiling;
-  };
-}
-
-function parseWindowIndex(windowId) {
-  if (typeof windowId !== "string") return undefined;
-  const match = /^win-(\d+)$/u.exec(windowId);
-  return match ? Number(match[1]) : undefined;
-}
-
-function observationKey(app) {
-  return app?.pid ? `pid:${app.pid}` : app?.bundle_id ? `bundle:${app.bundle_id}` : app?.name ? `name:${app.name}` : "last";
-}
-
 export function createMacosBackend(options = {}) {
-  const ensureInput = createInputHelper();
   const sessions = new Map();
   const serial = { value: 0 };
   let disposed = false;
@@ -438,14 +397,14 @@ export function createMacosBackend(options = {}) {
   const sessionOf = (context) => {
     let session = sessions.get(context.sessionId);
     if (!session) {
-      session = { observations: new Map(), last: undefined, stopped: false };
+      session = { observations: new Map() };
       sessions.set(context.sessionId, session);
     }
     return session;
   };
 
   async function resolveProcess(ref) {
-    const observed = await jxa(OBSERVE, { ref, windowIndex: 0 });
+    const observed = await jxa(OBSERVE, { ref, windowIndex: resolveWindowIndex(ref.window_id) });
     if (!observed) throw new CuaRuntimeError("internal", "Accessibility observation returned no data");
     return observed;
   }
@@ -461,8 +420,7 @@ export function createMacosBackend(options = {}) {
     return false;
   }
 
-  async function observe(context, args) {
-    const session = sessionOf(context);
+  async function observe(args) {
     const ref = parseAppRef(args.app_ref);
     let observed = await resolveProcess(ref);
     if (observed.notRunning) {
@@ -502,10 +460,9 @@ export function createMacosBackend(options = {}) {
         `target app ${appRefLabel(ref)} has no open window. Ask the user to open one, then observe again.`,
       );
     }
-    const windowIndex = parseWindowIndex(ref.window_id) ?? observed.windowIndex ?? 0;
+    const windowIndex = observed.windowIndex;
     const stateId = makeStateId("mac", observed.app.pid, windowIndex, nextSerial(serial));
     const frameId = makeStateId("frame", observed.app.pid, windowIndex, nextSerial(serial));
-    const key = observationKey(observed.app);
     const observation = {
       app: observed.app,
       window: observed.window,
@@ -518,8 +475,6 @@ export function createMacosBackend(options = {}) {
       size: Array.isArray(observed.window.size) ? observed.window.size : [0, 0],
       truncated: observed.truncated === true,
     };
-    session.observations.set(key, observation);
-    session.last = observation;
     return observation;
   }
 
@@ -535,12 +490,7 @@ export function createMacosBackend(options = {}) {
   }
 
   function observationFor(context, appRef) {
-    const session = sessionOf(context);
-    const ref = parseAppRef(appRef);
-    if (ref.pid) return session.observations.get(`pid:${ref.pid}`) ?? session.last;
-    if (ref.bundle_id) return session.observations.get(`bundle:${ref.bundle_id}`) ?? session.last;
-    if (ref.name) return session.observations.get(`name:${ref.name}`) ?? session.last;
-    return session.last;
+    return findObservation(sessionOf(context).observations.values(), parseAppRef(appRef));
   }
 
   async function actOnElement(observation, element, action, extra = {}) {
@@ -577,68 +527,38 @@ export function createMacosBackend(options = {}) {
     await jxa(ACTIVATE, { ref: { pid: observation.app.pid } });
   }
 
-  async function clickPoint(observation, x, y, button, count, space = "pixels") {
+  async function dispatchPointer(observation, input) {
     await activate(observation);
-    const [ox, oy] = observation.origin;
-    const scale = observation.scale || 1;
-    const divisor = space === "points" ? 1 : scale;
-    const absoluteX = Math.round(ox + x / divisor);
-    const absoluteY = Math.round(oy + y / divisor);
-    const binary = await ensureInput();
-    const result = await run(binary, ["click", String(absoluteX), String(absoluteY), String(count), button], {
-      timeoutMs: 10_000,
-    });
-    if (result.code === 3) {
-      throw new CuaRuntimeError(
-        "permission_denied",
-        "Accessibility permission is not granted for synthetic mouse input.",
-      );
+    const result = await jxa(POINTER_INPUT, input);
+    if (result?.denied) {
+      throw new CuaRuntimeError("permission_denied", "Accessibility permission is not granted for pointer input.");
     }
-    if (result.code !== 0) {
-      throw new CuaRuntimeError("internal", result.stderr || "mouse click failed");
-    }
+    if (!result?.ok) throw new CuaRuntimeError("internal", "macOS pointer dispatch failed");
   }
 
   async function captureScreenshot(observation) {
     const [x, y] = observation.origin;
     const [width, height] = observation.size;
     if (!width || !height) return { reason: "window has no drawable size" };
-    const directory = join(tmpdir(), "zcode-cua-frames");
-    mkdirSync(directory, { recursive: true });
-    const file = join(directory, `${observation.frameId}.png`);
-    const rect = `${Math.round(x)},${Math.round(y)},${Math.round(width)},${Math.round(height)}`;
-    const result = await run("screencapture", ["-x", "-R", rect, "-t", "png", file], {
-      timeoutMs: 15_000,
+    const rect = [x, y, width, height].map(Math.round).join(",");
+    return withScratchRaster(async (file) => {
+      const result = await run("screencapture", ["-x", "-R", rect, "-t", "png", file], {
+        timeoutMs: 15_000,
+      });
+      if (result.code !== 0) return { reason: classifyScreenCaptureFailure(result.stderr) };
+      try {
+        return { bytes: await readFile(file) };
+      } catch {
+        return { reason: "screen capture returned no image" };
+      }
     });
-    if (result.code !== 0) {
-      return { reason: classifyScreenCaptureFailure(result.stderr) };
-    }
-    try {
-      const bytes = readFileSync(file);
-      if (bytes.length < 1024) return { reason: "the captured raster was blank" };
-      const scale = width > 0 ? Math.round((bytes.readUInt32BE(16) / width) * 100) / 100 : 1;
-      if (scale > 0 && Number.isFinite(scale)) observation.scale = scale;
-      return { bytes, mimeType: "image/png" };
-    } catch (error) {
-      return { reason: error instanceof Error ? error.message : String(error) };
-    }
   }
 
   async function permissionState(kind) {
-    if (kind === "accessibility") {
-      const probe = await jxa(
-        `JSON.stringify(Boolean(Application("System Events").processes().length > 0));`,
-      );
-      return probe === true ? "granted" : "denied";
-    }
-    const directory = join(tmpdir(), "zcode-cua-frames");
-    mkdirSync(directory, { recursive: true });
-    const result = await run(
-      "screencapture",
-      ["-x", "-R", "0,0,1,1", "-t", "png", join(directory, "probe.png")],
-      { timeoutMs: 10_000 },
-    );
-    return result.code === 0 ? "granted" : "denied";
+    const api = kind === "accessibility" ? "AXIsProcessTrusted" : "CGPreflightScreenCaptureAccess";
+    const bind = kind === "accessibility" ? "" : `ObjC.bindFunction("${api}", ["bool", []]);`;
+    const granted = await jxa(`ObjC.import("ApplicationServices"); ${bind} JSON.stringify($.${api}());`);
+    return granted === true ? "granted" : "denied";
   }
 
   function stateResult(observation, screenshot, args) {
@@ -648,19 +568,9 @@ export function createMacosBackend(options = {}) {
       observation.elements,
     );
     const content = [{ type: "text", text }];
-    if (screenshot.bytes) {
-      content.push({
-        type: "image",
-        data: screenshot.bytes.toString("base64"),
-        mimeType: screenshot.mimeType,
-      });
-      content.push({ type: "text", text: JSON.stringify({ image_ref: { frame_id: observation.frameId } }) });
-    } else if (args.include_screenshot) {
-      content.push({
-        type: "text",
-        text: `[screenshot unavailable: ${screenshot.reason}]`,
-      });
-    }
+    const hasImage = Boolean(screenshot.bytes && attachPngFrame(content, observation, screenshot.bytes));
+    const reason = screenshot.reason ?? "screen capture returned an invalid image";
+    if (args.include_screenshot && !hasImage) content.push({ type: "text", text: `[screenshot unavailable: ${reason}]` });
     const structured = {
       state_id: observation.stateId,
       app: observation.app,
@@ -675,11 +585,9 @@ export function createMacosBackend(options = {}) {
         actions: element.actions,
       })),
       text,
-      snapshot_mode: args.disable_diffing ? "full" : "full",
-      ...(screenshot.bytes ? { frame_id: observation.frameId, scale: observation.scale } : {}),
-      ...(args.include_screenshot && !screenshot.bytes
-        ? { non_actionable_reason: screenshot.reason }
-        : {}),
+      snapshot_mode: "full",
+      ...(hasImage ? { frame_id: observation.frameId, scale: observation.scale } : {}),
+      ...(args.include_screenshot && !hasImage ? { non_actionable_reason: reason } : {}),
       ...(observation.truncated ? { truncated: true } : {}),
     };
     return { content, structuredContent: structured };
@@ -726,11 +634,13 @@ export function createMacosBackend(options = {}) {
     },
 
     async getAppState(context, args) {
-      const observation = await observe(context, args);
+      const observation = await observe(args);
       const screenshot = args.include_screenshot
         ? await captureScreenshot(observation)
         : { reason: "screenshot was not requested" };
-      return stateResult(observation, screenshot, args);
+      const result = stateResult(observation, screenshot, args);
+      rememberObservation(sessionOf(context).observations, observation, args.include_screenshot);
+      return result;
     },
 
     async leftClick(context, args) {
@@ -758,100 +668,53 @@ export function createMacosBackend(options = {}) {
         if (!Array.isArray(position) || !Array.isArray(size)) {
           throw new CuaRuntimeError("element_unavailable", "The element has no clickable bounds.");
         }
-        await clickPoint(
-          observation,
-          position[0] - observation.origin[0] + size[0] / 2,
-          position[1] - observation.origin[1] + size[1] / 2,
+        await dispatchPointer(observation, {
+          kind: "click",
+          point: { x: position[0] + size[0] / 2, y: position[1] + size[1] / 2 },
           button,
           count,
-          "points",
-        );
+        });
         return {};
       }
-      await clickPoint(observation, target.x, target.y, button, count);
+      const point = coordinateFromFrame(observation, target);
+      await dispatchPointer(observation, { kind: "click", point, button, count });
       return {};
     },
 
     async drag(context, args) {
       const observation = observationFor(context, args.app_ref);
-      if (!observation) {
-        throw new CuaRuntimeError("element_unavailable", "Call get_app_state before dragging.");
-      }
+      if (!observation) throw new CuaRuntimeError("element_unavailable", "Call get_app_state before dragging.");
       const from = parseTarget(args.from_target, "from_target");
       const to = parseTarget(args.to, "to");
       if (from.type !== "coordinate" || to.type !== "coordinate") {
-        throw new CuaRuntimeError(
-          "unimplemented",
-          "Dragging by element index is not supported by the macOS backend yet; use [x, y] raster pixels.",
-        );
+        throw new CuaRuntimeError("unimplemented", "Use raster coordinates for dragging on macOS.");
       }
-      await activate(observation);
-      const [ox, oy] = observation.origin;
-      const binary = await ensureInput();
-      const result = await run(
-        binary,
-        [
-          "drag",
-          String(Math.round(ox + from.x / (observation.scale || 1))),
-          String(Math.round(oy + from.y / (observation.scale || 1))),
-          String(Math.round(ox + to.x / (observation.scale || 1))),
-          String(Math.round(oy + to.y / (observation.scale || 1))),
-        ],
-        { timeoutMs: 15_000 },
-      );
-      if (result.code === 3) {
-        throw new CuaRuntimeError("permission_denied", "Accessibility permission is not granted.");
-      }
-      if (result.code !== 0) throw new CuaRuntimeError("internal", result.stderr || "drag failed");
+      const point = coordinateFromFrame(observation, from);
+      const end = coordinateFromFrame(observation, to);
+      await dispatchPointer(observation, { kind: "drag", point, end });
       return {};
     },
 
     async scroll(context, args) {
       const observation = observationFor(context, args.app_ref);
-      if (!observation) {
-        throw new CuaRuntimeError("element_unavailable", "Call get_app_state before scrolling.");
-      }
+      if (!observation) throw new CuaRuntimeError("element_unavailable", "Call get_app_state before scrolling.");
       const target = parseTarget(args.target, "target");
       const direction = String(args.scroll_direction ?? "down").toLowerCase();
       const amount = Math.max(1, Math.min(100, Number(args.scroll_amount ?? 1) || 1));
       const pixels = Math.round(amount * 320);
-      const delta =
-        direction === "down" ? -pixels : direction === "up" ? pixels : direction === "right" ? -pixels : pixels;
-      let x;
-      let y;
-      if (target.type === "coordinate") {
-        x = target.x;
-        y = target.y;
-      } else {
+      const delta = direction === "down" || direction === "right" ? -pixels : pixels;
+      let point;
+      if (target.type === "coordinate") point = coordinateFromFrame(observation, target);
+      else {
         const element = elementOf(observation, target.index);
         const centre = await actOnElement(observation, element, "center");
         if (!Array.isArray(centre.position) || !Array.isArray(centre.size)) {
           throw new CuaRuntimeError("element_unavailable", "The element has no scrollable bounds.");
         }
-        x = centre.position[0] - observation.origin[0] + centre.size[0] / 2;
-        y = centre.position[1] - observation.origin[1] + centre.size[1] / 2;
+        point = { x: centre.position[0] + centre.size[0] / 2, y: centre.position[1] + centre.size[1] / 2 };
       }
-      await activate(observation);
-      const [ox, oy] = observation.origin;
-      const scale = observation.scale || 1;
-      const divisor = target.type === "coordinate" ? scale : 1;
-      const binary = await ensureInput();
       const vertical = direction === "up" || direction === "down";
-      const result = await run(
-        binary,
-        [
-          "scroll",
-          String(Math.round(ox + x / divisor)),
-          String(Math.round(oy + y / divisor)),
-          String(vertical ? delta : 0),
-          String(vertical ? 0 : delta),
-        ],
-        { timeoutMs: 10_000 },
-      );
-      if (result.code === 3) {
-        throw new CuaRuntimeError("permission_denied", "Accessibility permission is not granted.");
-      }
-      if (result.code !== 0) throw new CuaRuntimeError("internal", result.stderr || "scroll failed");
+      await dispatchPointer(observation, { kind: "scroll", point, dy: vertical ? delta : 0, dx: vertical ? 0 : delta });
       return {};
     },
 
@@ -965,9 +828,7 @@ export function createMacosBackend(options = {}) {
       return {};
     },
 
-    async requestAccess(context) {
-      const session = sessionOf(context);
-      session.stopped = false;
+    async requestAccess() {
       const accessibility = await permissionState("accessibility");
       const screenRecording = await permissionState("screen_recording");
       return {
@@ -990,9 +851,7 @@ export function createMacosBackend(options = {}) {
 
     async stopComputerControl(context) {
       const session = sessionOf(context);
-      session.stopped = true;
       session.observations.clear();
-      session.last = undefined;
       return {};
     },
 

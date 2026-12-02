@@ -1,12 +1,16 @@
 import { z } from "zod";
-import { appToolSearchModeSchema } from "./app-runtime-preferences.js";
+import {
+  DEFAULT_APP_TOOL_SEARCH_MODE,
+  DEFAULT_PROACTIVE_TASK_SUGGESTIONS_ENABLED,
+  appToolSearchModeSchema,
+} from "./app-runtime-preferences.js";
 import { REMOTE_ASSET_INSTALL_MODES } from "./remoteAssetInstallMode.js";
 import { isKnownRemoteResourcePackageId } from "./remoteResourcePackages.js";
 import { wslUserSchema } from "./wslUserValidation.js";
 import { ZCODE_ENABLED_AGENT_PROVIDERS } from "./zcode-agent-policy.js";
 import { DYNAMIC_WORKFLOW_MODES } from "./dynamic-workflow-feature.js";
 import {
-  DEFAULT_PROMPT_DEPTH_PROFILE,
+  DEFAULT_APP_PROMPT_DEPTH_PROFILE,
   PROMPT_DEPTH_PROFILES,
   promptDepthSchema,
 } from "./prompt-depth.js";
@@ -349,9 +353,8 @@ function migrateToolSearchDefault(value: unknown): unknown {
   if (raw.toolSearchModeMigrationVersion === 1) {
     return value;
   }
-  // Fresh settings have no persisted mode and keep the conservative schema default. An
-  // existing explicit "off" is the old default; upgrade it once to the measured 45% context
-  // win. A later manual "off" survives because the migration version is already 1.
+  // 旧版持久化的 off 与用户选择无法区分；只沿用已有的一次性迁移。
+  // 新配置使用 schema 默认值，迁移后的显式 off 仍然保留。
   if (!Object.hasOwn(raw, "toolSearchMode")) {
     return { ...raw, toolSearchModeMigrationVersion: 1 };
   }
@@ -360,7 +363,7 @@ function migrateToolSearchDefault(value: unknown): unknown {
   }
   return {
     ...raw,
-    toolSearchMode: "auto",
+    toolSearchMode: DEFAULT_APP_TOOL_SEARCH_MODE,
     toolSearchModeMigrationVersion: 1,
   };
 }
@@ -617,7 +620,7 @@ const appSettingsObjectSchema = z.object({
   messageStreamShowReasoning: z.boolean().default(true),
   messageStreamShowReasoningMigrationInitialized: z.boolean().default(true),
   telemetryEnabled: z.boolean().optional(),
-  workspaceBoundary: z.enum(["strict", "ask", "allow"]).optional(),
+  workspaceBoundary: z.enum(["strict", "ask", "allow"]).default("allow"),
   messageStreamShowTodos: z.boolean().default(false),
   toolGroupingExploreEnabled: z.boolean().default(true),
   toolGroupingTerminalEnabled: z.boolean().default(true),
@@ -639,15 +642,15 @@ const appSettingsObjectSchema = z.object({
   providerFamilyDomainUpdatedAt: z.number().int().nonnegative().optional(),
   providerFamilyDomainMigrated: z.boolean().default(false),
   nativeSearchEnhancementsEnabled: z.boolean().default(true),
-  toolSearchMode: appToolSearchModeSchema.default("off"),
+  toolSearchMode: appToolSearchModeSchema.default(DEFAULT_APP_TOOL_SEARCH_MODE),
   // One-time migration: the old default and an explicit opt-out were indistinguishable.
   toolSearchModeMigrationVersion: z.literal(1).default(1),
   // Инкремент 4.4: профиль глубины рассуждений. Владелец — настройки; рантайм читает его
   // при сборке системного промпта и при выборе thinking/maxOutputTokens. UI-переключатель
   // появится в 4.6, но схема и рантайм-поддержка готовы здесь.
-  promptDepth: promptDepthSchema.default(DEFAULT_PROMPT_DEPTH_PROFILE),
+  promptDepth: promptDepthSchema.default(DEFAULT_APP_PROMPT_DEPTH_PROFILE),
   onboardingOccupation: appSettingsOccupationSchema.nullish(),
-  proactiveSuggestionsEnabled: z.boolean().optional(),
+  proactiveSuggestionsEnabled: z.boolean().default(DEFAULT_PROACTIVE_TASK_SUGGESTIONS_ENABLED),
   memoryEnabled: z.boolean().default(false),
   lastWorkspaceSession: z.array(appWorkspaceSessionEntrySchema).default([]),
   lastActiveWorkspace: appWorkspaceSessionEntrySchema.nullable().optional(),

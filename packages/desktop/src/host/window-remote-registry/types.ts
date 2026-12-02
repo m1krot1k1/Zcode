@@ -57,6 +57,8 @@ export interface WindowRemoteLogicalSessionSnapshot {
   workspacePath?: string;
   workspaceIdentity?: string;
   workspacePurpose?: WorkspacePurpose;
+  /** Source Server 声明 capabilities.codeIntelligence 时为 true。 */
+  codeIntelligence?: boolean;
   generation: number;
   state: WindowRemoteConnectionState;
   sourceAvailability: "online" | "offline";
@@ -137,6 +139,8 @@ export interface LogicalSession<TServices, TCapabilities> {
   workspacePath?: string;
   workspaceIdentity?: string;
   workspacePurpose?: WorkspacePurpose;
+  /** Source Server 声明 capabilities.codeIntelligence 时为 true。 */
+  codeIntelligence?: boolean;
   legacyWorkspaceIdentity?: string;
   generation: number;
   state: WindowRemoteConnectionState;
@@ -181,6 +185,9 @@ export interface WindowRemoteConnectionRegistryOptions<TServices, TCapabilities>
   resolveSourceServerId?: (
     handle: WindowRemoteConnectionHandle<TServices, TCapabilities>,
   ) => string | undefined;
+  resolveCodeIntelligence?: (
+    handle: WindowRemoteConnectionHandle<TServices, TCapabilities>,
+  ) => boolean;
   shouldKeepConnectionAlive?: (
     handle: WindowRemoteConnectionHandle<TServices, TCapabilities>,
   ) => boolean;

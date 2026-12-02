@@ -2663,6 +2663,15 @@ exceptions:
       # Initial-import файл рекомендованных промптов; менялся только для удаления
       # захардкоженных CDN-иконок. ui unmanaged на уровне пакета, поэтому path-exact.
       - packages/ui/src/v4/featureSuggestedPrompts.ts
+      # Настройка рекомендаций и запись onboarding уже принадлежат существующим UI/Host.
+      # Уточняем три изменённых файла из импортированного дерева, не расширяя исключение на каталоги.
+      - packages/ui/src/onboarding/OccupationOnboarding.tsx
+      - packages/ui/src/settings/ProactiveSuggestionsSetting.tsx
+      - packages/services/src/onboarding/onboardingRecordService.ts
+      # CUA: открытый cross-platform runtime заменил closed Helper; resolver Windows recipe
+      # стал мёртвым кодом и удалён из файла в unmanaged-корне services. Исключение
+      # path-exact: отдельный managed-модуль из одного транспортного файла был бы накладным.
+      - packages/services/src/cua-permission-broker/stableCuaTransport.ts
       # Increment 4.3: воспроизводимый бенчмарк кодового индекса. Это dev-скрипт
       # (запускается вручную, не попадает в сборку пакета), поэтому регистрировать его
       # как модуль не имеет смысла; держим исключение path-exact на один файл,

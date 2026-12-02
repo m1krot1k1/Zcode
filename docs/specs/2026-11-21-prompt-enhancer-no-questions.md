@@ -1,5 +1,19 @@
 # Prompt enhancer without questions
 
+The default structured rewrite scales to the size of the task. It produces a compact instruction
+for one action and uses sections only when they help distinguish deliverables, scope or verification.
+The author's current draft owns requirements. Repository and conversation context are evidence.
+Unsupported inferences appear only in preview metadata and important unknowns become checks.
+
+A custom system prompt defines durable instructions for the author's agent. The shared enhancer
+keeps its role, scope, authority and decision rules while retaining explicit requirements and examples.
+Composer mode, repository hints and incidental task keywords cannot turn it into a one-off work order.
+The shared pipeline carries inputs as JSON strings so prompt text with closing tags or role-like
+markers remains in the same field. Host and CLI use the same encoder and contract.
+Both App entry points use the target Host's saved style and enabled flag with Structured as the
+common default. The shared extractor protects literal `@path` and `$skill` markers in UI and CLI
+drafts using the existing mention validation on model output.
+
 Date: 2026-11-21. Status: implemented in 3.17.143.
 
 ## Problem

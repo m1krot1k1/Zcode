@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -242,8 +242,8 @@ describe("incremental reconciliation", () => {
     try {
       await registry.ensure({ workspacePath });
       registry.notifyMutated({ workspacePath }, ["src/a.ts", "node_modules/pkg/index.ts"]);
-      await new Promise((resolve) => setTimeout(resolve, 120));
-      expect(batches).toHaveLength(1);
+      // 固定 120ms 在满核 CI 上会被调度延迟打穿；轮询到去抖批次真正落地。
+      await vi.waitFor(() => expect(batches).toHaveLength(1), { timeout: 3_000, interval: 25 });
       // Пре-фильтрация исключает node_modules из инкрементального обновления.
       expect(batches[0]!.changed).toEqual(["src/a.ts"]);
     } finally {

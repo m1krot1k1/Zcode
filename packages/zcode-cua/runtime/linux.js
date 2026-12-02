@@ -1,21 +1,18 @@
 /**
  * Linux backend for the open Computer Use runtime.
  *
- * X11 uses xdotool/wmctrl for input and window discovery, AT-SPI (pyatspi) for
- * the accessibility tree, and ImageMagick/gnome-screenshot for pixels. Wayland
- * sessions use grim for screenshots and ydotool when its daemon is available;
- * X11-only tools are reported as unavailable instead of silently failing.
- *
- * This backend depends on distribution packages rather than npm native modules:
- * xdotool, wmctrl, python3-pyatspi, imagemagick (or grim/gnome-screenshot).
+ * AT-SPI discovers apps and exposes accessible actions on X11 and Wayland.
+ * X11 uses xdotool/wmctrl for physical input and ImageMagick for capture.
+ * Wayland can observe accessible apps and use grim with compatible compositors.
  */
-import { readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { commandExists, copyToClipboard, run } from "./exec.js";
+import { readFile } from "node:fs/promises";
+import { commandExists, copyToClipboard, run, withScratchRaster } from "./exec.js";
 import { CuaRuntimeError } from "./result.js";
 import {
+  attachPngFrame,
   classifyScreenCaptureFailure,
+  coordinateFromFrame,
+  findObservation,
   formatAxTree,
   kindForRole,
   makeStateId,
@@ -23,6 +20,8 @@ import {
   parseAppRef,
   parseKeyChord,
   parseTarget,
+  rememberObservation,
+  resolveWindowIndex,
 } from "./tools.js";
 
 const PY_AT_SPI = String.raw`
@@ -53,7 +52,7 @@ def app_for(pid, name):
                 return app
         except Exception:
             pass
-    if name:
+    if name and not pid:
         lowered = name.lower()
         for app in apps:
             try:
@@ -73,6 +72,18 @@ def windows_of(app):
         if role in ("frame", "dialog", "window", "alert"):
             out.append(child)
     return out
+
+if mode == "list_apps":
+    result = []
+    for app in apps:
+        pid = safe(lambda: app.get_process_id(), 0)
+        windows = windows_of(app)
+        if pid > 0 and windows:
+            active = any(safe(lambda: window.getState().contains(pyatspi.STATE_ACTIVE), False)
+                         for window in windows)
+            result.append({"pid": pid, "name": safe(lambda: app.name, ""), "active": active})
+    print(json.dumps({"apps": result}))
+    sys.exit(0)
 
 if mode == "list_windows":
     app = app_for(payload.get("pid"), payload.get("name"))
@@ -100,7 +111,8 @@ if mode == "observe":
         sys.exit(0)
     requested = payload.get("windowIndex") or 0
     if requested >= len(windows):
-        requested = 0
+        print(json.dumps({"noWindow": True}))
+        sys.exit(0)
     window = windows[requested]
     elements = []
     truncated = False
@@ -172,7 +184,8 @@ if mode == "act":
         print(json.dumps({"notFound": True, "notRunning": True}))
         sys.exit(0)
     windows = windows_of(app)
-    window = windows[payload.get("windowIndex") or 0] if windows else None
+    index = payload.get("windowIndex") or 0
+    window = windows[index] if index < len(windows) else None
     if window is None:
         print(json.dumps({"notFound": True, "noWindow": True}))
         sys.exit(0)
@@ -246,6 +259,9 @@ print(json.dumps({"ok": False, "reason": "invalid_mode"}))
 `;
 
 async function pyAtSpi(payload) {
+  if (desktopSession() === "headless") {
+    throw new CuaRuntimeError("cua_unavailable", "Linux Computer Use needs a graphical X11 or Wayland session.");
+  }
   const encoded = JSON.stringify(payload);
   const result = await run("python3", ["-c", PY_AT_SPI, encoded], { timeoutMs: 25_000 });
   if (result.code !== 0) {
@@ -268,104 +284,54 @@ async function pyAtSpi(payload) {
   return parsed;
 }
 
-function sessionType() {
-  return (process.env.XDG_SESSION_TYPE ?? "").toLowerCase();
-}
-
-function isWayland() {
-  return sessionType() === "wayland" || Boolean(process.env.WAYLAND_DISPLAY);
+function desktopSession() {
+  const wayland = (process.env.XDG_SESSION_TYPE ?? "").toLowerCase() === "wayland" ||
+    Boolean(process.env.WAYLAND_DISPLAY);
+  if (wayland) return process.env.DISPLAY ? "wayland-with-xwayland" : "wayland";
+  return process.env.DISPLAY ? "x11" : "headless";
 }
 
 async function listWmctrlWindows() {
   if (!(await commandExists("wmctrl"))) {
-    throw new CuaRuntimeError(
-      "cua_unavailable",
-      "Linux Computer Use needs wmctrl for window discovery (install the wmctrl package).",
-    );
+    throw new CuaRuntimeError("cua_unavailable", "Install wmctrl to address app windows on X11.");
   }
   const result = await run("wmctrl", ["-lp"], { timeoutMs: 10_000 });
   if (result.code !== 0) {
     throw new CuaRuntimeError("cua_unavailable", result.stderr.trim() || "wmctrl failed");
   }
-  return result.stdout
-    .split(/\r?\n/u)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      const [windowId, desktop, pid, host, ...title] = line.split(/\s+/u);
-      return {
-        window_id: windowId,
-        desktop,
-        pid: Number(pid),
-        host,
-        title: title.join(" "),
-      };
-    })
-    .filter((entry) => Number.isInteger(entry.pid) && entry.pid > 0);
+  return result.stdout.split(/\r?\n/u).flatMap((line) => {
+    const [windowId, , pid, , ...title] = line.trim().split(/\s+/u);
+    return /^0x[0-9a-f]+$/iu.test(windowId) && Number(pid) > 0
+      ? [{ id: windowId, pid: Number(pid), title: title.join(" ") }]
+      : [];
+  });
 }
 
-async function processName(pid) {
-  const result = await run("ps", ["-p", String(pid), "-o", "comm="], { timeoutMs: 5_000 });
-  return result.code === 0 ? result.stdout.trim() : "";
+async function listApps() {
+  const inventory = await pyAtSpi({ mode: "list_apps" });
+  return inventory.apps ?? [];
 }
 
 async function resolveApp(ref) {
-  if (Number.isInteger(ref.pid) && ref.pid > 0) {
-    return { pid: ref.pid, name: ref.name ?? (await processName(ref.pid)) };
-  }
-  const windows = await listWmctrlWindows();
+  if (ref.pid) return { pid: ref.pid, name: ref.name };
   const wanted = (ref.name ?? ref.bundle_id ?? "").toLowerCase();
-  for (const window of windows) {
-    const name = await processName(window.pid);
-    if (name.toLowerCase() === wanted || window.title.toLowerCase().includes(wanted)) {
-      return { pid: window.pid, name };
-    }
-  }
-  if (wanted) {
-    for (const candidate of ["gtk-launch", "gio"]) {
-      if (!(await commandExists(candidate))) continue;
-      const args = candidate === "gtk-launch" ? [wanted] : ["open", wanted];
-      const launched = await run(candidate, args, { timeoutMs: 10_000 });
-      if (launched.code === 0) {
-        await new Promise((resolve) => setTimeout(resolve, 1200));
-        const retry = await listWmctrlWindows();
-        for (const window of retry) {
-          const name = await processName(window.pid);
-          if (name.toLowerCase() === wanted || window.title.toLowerCase().includes(wanted)) {
-            return { pid: window.pid, name };
-          }
-        }
+  const match = (apps) => apps.find((app) => app.name.toLowerCase() === wanted);
+  let app = match(await listApps());
+  if (!app && wanted && await commandExists("gtk-launch")) {
+    const launched = await run("gtk-launch", ["--", ref.name ?? ref.bundle_id], { timeoutMs: 10_000 });
+    if (launched.code === 0) {
+      // gtk-launch returns before the client registers on the AT-SPI bus.
+      for (let attempt = 0; attempt < 8 && !app; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        app = match(await listApps());
       }
     }
   }
+  if (app) return app;
   throw new CuaRuntimeError(
     "launch_failed",
-    `target app is not running, and no installed application matched ${JSON.stringify(wanted)}.`,
+    `target app is not running, and no registered application matched ${JSON.stringify(wanted)}.`,
   );
-}
-
-async function requireXdotool() {
-  if (isWayland()) {
-    if (await commandExists("ydotool")) return "ydotool";
-    throw new CuaRuntimeError(
-      "cua_unavailable",
-      "Wayland Computer Use needs ydotool with its daemon running; install it or switch to an X11 session.",
-    );
-  }
-  if (await commandExists("xdotool")) return "xdotool";
-  throw new CuaRuntimeError(
-    "cua_unavailable",
-    "Linux Computer Use needs xdotool for input (install the xdotool package).",
-  );
-}
-
-async function requireXdotoolX11(label) {
-  if ((await requireXdotool()) === "ydotool") {
-    throw new CuaRuntimeError(
-      "unimplemented",
-      `Wayland ${label} is not implemented yet; switch to an X11 session.`,
-    );
-  }
 }
 
 export function createLinuxBackend() {
@@ -375,21 +341,21 @@ export function createLinuxBackend() {
   const sessionOf = (context) => {
     let session = sessions.get(context.sessionId);
     if (!session) {
-      session = { observations: new Map(), last: undefined, stopped: false };
+      session = { observations: new Map() };
       sessions.set(context.sessionId, session);
     }
     return session;
   };
 
-  async function observe(context, args) {
-    const session = sessionOf(context);
+  async function observe(args) {
     const ref = parseAppRef(args.app_ref);
     const app = await resolveApp(ref);
+    const windowIndex = resolveWindowIndex(ref.window_id);
     const payload = await pyAtSpi({
       mode: "observe",
       pid: app.pid,
       name: app.name,
-      windowIndex: 0,
+      windowIndex,
     });
     if (payload.notRunning) throw new CuaRuntimeError("launch_failed", "target app is not running");
     if (payload.noWindow) {
@@ -403,24 +369,19 @@ export function createLinuxBackend() {
       app: payload.app,
       window: payload.window,
       elements: payload.elements ?? [],
-      stateId: makeStateId("linux", app.pid, 0, nextSerial(serial)),
-      frameId: makeStateId("frame", app.pid, 0, nextSerial(serial)),
+      windowIndex,
+      stateId: makeStateId("linux", app.pid, windowIndex, nextSerial(serial)),
+      frameId: makeStateId("frame", app.pid, windowIndex, nextSerial(serial)),
       origin: bounds ? [bounds[0], bounds[1]] : [0, 0],
       size: bounds ? [bounds[2], bounds[3]] : [0, 0],
       scale: 1,
       truncated: payload.truncated === true,
     };
-    session.observations.set(`pid:${app.pid}`, observation);
-    session.last = observation;
     return observation;
   }
 
-  const observationFor = (context, appRef) => {
-    const session = sessionOf(context);
-    const ref = parseAppRef(appRef);
-    if (ref.pid) return session.observations.get(`pid:${ref.pid}`) ?? session.last;
-    return session.last;
-  };
+  const observationFor = (context, appRef) =>
+    findObservation(sessionOf(context).observations.values(), parseAppRef(appRef));
 
   const elementOf = (observation, index) => {
     const element = observation?.elements?.[index];
@@ -438,7 +399,7 @@ export function createLinuxBackend() {
       mode: "act",
       pid: observation.app.pid,
       name: observation.app.name,
-      windowIndex: 0,
+      windowIndex: observation.windowIndex,
       path: element.path,
       action,
       ...extra,
@@ -466,21 +427,32 @@ export function createLinuxBackend() {
     return result.stdout;
   }
 
-  async function clickPoint(observation, x, y, button, count) {
-    const tool = await requireXdotool();
-    if (tool === "ydotool") {
+  async function activateX11(observation) {
+    if (desktopSession() !== "x11") {
       throw new CuaRuntimeError(
         "unimplemented",
-        "Wayland pointer input is not implemented yet; switch to an X11 session for clicks.",
+        "This Wayland session supports accessible element actions. Physical pointer and keyboard input require an X11 session.",
       );
     }
-    const absoluteX = Math.round(observation.origin[0] + x);
-    const absoluteY = Math.round(observation.origin[1] + y);
+    if (!(await commandExists("xdotool"))) {
+      throw new CuaRuntimeError("cua_unavailable", "Install xdotool to send app input on X11.");
+    }
+    const windows = (await listWmctrlWindows()).filter(({ pid }) => pid === observation.app.pid);
+    const matching = windows.filter(({ title }) => title === observation.window.title);
+    const window = matching.length === 1 ? matching[0] : windows.length === 1 ? windows[0] : undefined;
+    if (!window) {
+      throw new CuaRuntimeError("element_unavailable", "The observed app window could not be matched to a unique X11 window.");
+    }
+    await xdotool(["windowactivate", "--sync", window.id]);
+  }
+
+  async function clickPoint(observation, point, button, count) {
+    await activateX11(observation);
     await xdotool([
       "mousemove",
       "--sync",
-      String(absoluteX),
-      String(absoluteY),
+      String(Math.round(point.x)),
+      String(Math.round(point.y)),
       "click",
       "--repeat",
       String(count),
@@ -489,49 +461,37 @@ export function createLinuxBackend() {
   }
 
   async function screenshot(observation) {
-    const directory = join(tmpdir(), "zcode-cua-frames");
-    const file = join(directory, `${observation.frameId}.png`);
-    await run("mkdir", ["-p", directory], { timeoutMs: 5_000 });
-    const bounds = observation.size;
-    const geometry = `${observation.origin[0]},${observation.origin[1]} ${bounds[0]}x${bounds[1]}`;
-    if (isWayland() && (await commandExists("grim"))) {
-      const result = await run("grim", ["-g", geometry, file], { timeoutMs: 20_000 });
-      if (result.code !== 0) return { reason: classifyScreenCaptureFailure(result.stderr) };
-    } else if (await commandExists("import")) {
-      const result = await run("import", ["-window", "root", "-crop", `${bounds[0]}x${bounds[1]}+${observation.origin[0]}+${observation.origin[1]}`, file], {
-        timeoutMs: 20_000,
-      });
-      if (result.code !== 0) return { reason: classifyScreenCaptureFailure(result.stderr) };
-    } else if (await commandExists("gnome-screenshot")) {
-      const result = await run("gnome-screenshot", ["-f", file], { timeoutMs: 20_000 });
-      if (result.code !== 0) return { reason: classifyScreenCaptureFailure(result.stderr) };
-      observation.origin = [0, 0];
-    } else {
-      return { reason: "no screenshot tool found (install imagemagick, grim or gnome-screenshot)" };
+    const [x, y] = observation.origin;
+    const [width, height] = observation.size;
+    if (width <= 0 || height <= 0) return { reason: "AT-SPI returned no drawable window bounds" };
+    const x11 = desktopSession() === "x11";
+    const command = x11 ? "import" : "grim";
+    if (!(await commandExists(command))) {
+      return { reason: x11 ? "install ImageMagick to capture windows on X11" : "grim is unavailable for this Wayland compositor" };
     }
-    try {
-      return { bytes: readFileSync(file), mimeType: "image/png" };
-    } catch (error) {
-      return { reason: error instanceof Error ? error.message : String(error) };
-    }
+    return withScratchRaster(async (file) => {
+      const geometry = x11
+        ? `${width}x${height}${x >= 0 ? "+" : ""}${x}${y >= 0 ? "+" : ""}${y}`
+        : `${x},${y} ${width}x${height}`;
+      const args = x11
+        ? ["-window", "root", "-crop", geometry, file]
+        : ["-g", geometry, file];
+      if (x11) await activateX11(observation);
+      const result = await run(command, args, { timeoutMs: 20_000 });
+      if (result.code !== 0) return { reason: classifyScreenCaptureFailure(result.stderr) };
+      try {
+        return { bytes: await readFile(file), actionable: x11 };
+      } catch {
+        return { reason: "screen capture returned no image" };
+      }
+    }).catch((error) => ({ reason: error instanceof Error ? error.message : String(error) }));
   }
 
   return {
     platform: "linux",
 
     async listApps() {
-      const windows = await listWmctrlWindows();
-      const byPid = new Map();
-      for (const window of windows) {
-        if (byPid.has(window.pid)) continue;
-        byPid.set(window.pid, {
-          pid: window.pid,
-          name: await processName(window.pid),
-          bundle_id: null,
-          active: false,
-        });
-      }
-      const apps = [...byPid.values()];
+      const apps = await listApps();
       return { content: [{ type: "text", text: JSON.stringify(apps) }], structuredContent: { apps } };
     },
 
@@ -547,7 +507,7 @@ export function createLinuxBackend() {
     },
 
     async getAppState(context, args) {
-      const observation = await observe(context, args);
+      const observation = await observe(args);
       let shot;
       if (args.include_screenshot) shot = await screenshot(observation);
       const text = formatAxTree(
@@ -556,12 +516,10 @@ export function createLinuxBackend() {
         observation.elements,
       );
       const content = [{ type: "text", text }];
-      if (shot?.bytes) {
-        content.push({ type: "image", data: shot.bytes.toString("base64"), mimeType: "image/png" });
-        content.push({ type: "text", text: JSON.stringify({ image_ref: { frame_id: observation.frameId } }) });
-      } else if (args.include_screenshot) {
-        content.push({ type: "text", text: `[screenshot unavailable: ${shot?.reason ?? "unknown"}]` });
-      }
+      const hasImage = Boolean(shot?.bytes && attachPngFrame(content, observation, shot.bytes, shot.actionable));
+      const reason = shot?.reason ?? "screen capture returned an invalid image";
+      if (args.include_screenshot && !hasImage) content.push({ type: "text", text: `[screenshot unavailable: ${reason}]` });
+      rememberObservation(sessionOf(context).observations, observation, args.include_screenshot);
       return {
         content,
         structuredContent: {
@@ -579,8 +537,8 @@ export function createLinuxBackend() {
           })),
           text,
           snapshot_mode: "full",
-          ...(shot?.bytes ? { frame_id: observation.frameId, scale: 1 } : {}),
-          ...(args.include_screenshot && !shot?.bytes ? { non_actionable_reason: shot?.reason } : {}),
+          ...(hasImage ? { frame_id: observation.frameId, scale: observation.scale } : {}),
+          ...(args.include_screenshot && !hasImage ? { non_actionable_reason: reason } : {}),
         },
       };
     },
@@ -589,7 +547,7 @@ export function createLinuxBackend() {
       const observation = observationFor(context, args.app_ref);
       if (!observation) throw new CuaRuntimeError("element_unavailable", "Call get_app_state first.");
       const target = parseTarget(args.target, "target");
-      const button = args.mouse_button === "right" ? "right" : "left";
+      const button = args.mouse_button === "right" ? "right" : args.mouse_button === "middle" ? "middle" : "left";
       const count = Number.isInteger(args.click_count) ? Math.max(1, Math.min(3, args.click_count)) : 1;
       if (target.type === "element") {
         const element = elementOf(observation, target.index);
@@ -602,15 +560,14 @@ export function createLinuxBackend() {
           if (!Array.isArray(bounds)) throw new CuaRuntimeError("element_unavailable", "No element bounds.");
           await clickPoint(
             observation,
-            bounds[0] - observation.origin[0] + bounds[2] / 2,
-            bounds[1] - observation.origin[1] + bounds[3] / 2,
+            { x: bounds[0] + bounds[2] / 2, y: bounds[1] + bounds[3] / 2 },
             button,
             count,
           );
           return {};
         }
       }
-      await clickPoint(observation, target.x, target.y, button, count);
+      await clickPoint(observation, coordinateFromFrame(observation, target), button, count);
       return {};
     },
 
@@ -622,13 +579,15 @@ export function createLinuxBackend() {
       if (from.type !== "coordinate" || to.type !== "coordinate") {
         throw new CuaRuntimeError("unimplemented", "Use raster coordinates for dragging on Linux.");
       }
-      await requireXdotoolX11("dragging");
-      const x1 = Math.round(observation.origin[0] + from.x);
-      const y1 = Math.round(observation.origin[1] + from.y);
-      const x2 = Math.round(observation.origin[0] + to.x);
-      const y2 = Math.round(observation.origin[1] + to.y);
-      await xdotool(["mousemove", "--sync", String(x1), String(y1), "mousedown", "1"]);
-      await xdotool(["mousemove", "--sync", String(x2), String(y2), "mouseup", "1"]);
+      const start = coordinateFromFrame(observation, from);
+      const end = coordinateFromFrame(observation, to);
+      await activateX11(observation);
+      await xdotool(["mousemove", "--sync", String(start.x), String(start.y), "mousedown", "1"]);
+      try {
+        await xdotool(["mousemove", "--sync", String(end.x), String(end.y)]);
+      } finally {
+        await xdotool(["mouseup", "1"]);
+      }
       return {};
     },
 
@@ -639,28 +598,23 @@ export function createLinuxBackend() {
       const direction = String(args.scroll_direction ?? "down").toLowerCase();
       const amount = Math.max(1, Math.min(100, Number(args.scroll_amount ?? 1) || 1));
       let point;
-      if (target.type === "coordinate") point = { x: target.x, y: target.y };
+      if (target.type === "coordinate") point = coordinateFromFrame(observation, target);
       else {
         const centre = await act(observation, elementOf(observation, target.index), "center");
         if (!Array.isArray(centre.bounds)) throw new CuaRuntimeError("element_unavailable", "No element bounds.");
         point = {
-          x: centre.bounds[0] - observation.origin[0] + centre.bounds[2] / 2,
-          y: centre.bounds[1] - observation.origin[1] + centre.bounds[3] / 2,
+          x: centre.bounds[0] + centre.bounds[2] / 2,
+          y: centre.bounds[1] + centre.bounds[3] / 2,
         };
       }
-      if ((await requireXdotool()) === "ydotool") {
-        throw new CuaRuntimeError(
-          "unimplemented",
-          "Wayland scrolling is not implemented yet; switch to an X11 session.",
-        );
-      }
+      await activateX11(observation);
       const button =
         direction === "down" ? "5" : direction === "up" ? "4" : direction === "left" ? "6" : "7";
       await xdotool([
         "mousemove",
         "--sync",
-        String(Math.round(observation.origin[0] + point.x)),
-        String(Math.round(observation.origin[1] + point.y)),
+        String(Math.round(point.x)),
+        String(Math.round(point.y)),
       ]);
       await xdotool(["click", "--repeat", String(amount), button]);
       return {};
@@ -669,7 +623,7 @@ export function createLinuxBackend() {
     async typeText(context, args) {
       const observation = observationFor(context, args.app_ref);
       if (!observation) throw new CuaRuntimeError("element_unavailable", "Call get_app_state before typing.");
-      await requireXdotoolX11("typing");
+      await activateX11(observation);
       await xdotool(["type", "--clearmodifiers", "--delay", "10", "--", String(args.text ?? "")]);
       return {};
     },
@@ -696,7 +650,7 @@ export function createLinuxBackend() {
       };
       const key = keyMap[chord.key] ?? chord.key;
       const combo = [...chord.modifiers.map((modifier) => (modifier === "cmd" ? "super" : modifier === "alt" ? "alt" : modifier)), key].join("+");
-      await requireXdotoolX11("key presses");
+      await activateX11(observation);
       await xdotool(["key", "--clearmodifiers", combo]);
       return {};
     },
@@ -743,48 +697,39 @@ export function createLinuxBackend() {
     async paste(context, args) {
       const observation = observationFor(context, args.app_ref);
       if (!observation) throw new CuaRuntimeError("element_unavailable", "Call get_app_state before pasting.");
+      await activateX11(observation);
       await copyToClipboard(String(args.text ?? ""));
-      await requireXdotoolX11("paste");
       await xdotool(["key", "--clearmodifiers", "ctrl+v"]);
       return {};
     },
 
     async requestAccess() {
-      let accessibility = "unknown";
-      try {
-        await pyAtSpi({ mode: "list_windows", pid: process.pid });
-        accessibility = "granted";
-      } catch {
-        accessibility = "denied";
+      const session = desktopSession();
+      if (session === "headless") {
+        throw new CuaRuntimeError("cua_unavailable", "Linux Computer Use needs a graphical X11 or Wayland session.");
       }
-      let screenRecording = "unknown";
-      try {
-        const shot = await run("sh", ["-c", "command -v grim >/dev/null || command -v import >/dev/null || command -v gnome-screenshot >/dev/null"], { timeoutMs: 5_000 });
-        screenRecording = shot.code === 0 ? "granted" : "denied";
-      } catch {
-        screenRecording = "denied";
-      }
+      await listApps();
+      const x11 = session === "x11";
+      const physicalInput = x11 && await commandExists("xdotool") && await commandExists("wmctrl");
+      const screenshotProvider = await commandExists(x11 ? "import" : "grim");
+      const message = x11
+        ? "X11 input uses xdotool and wmctrl. Install ImageMagick for screenshots."
+        : "Wayland supports AT-SPI actions and optional grim screenshots. Global pointer and keyboard input require X11.";
       return {
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify({
-              ready: accessibility === "granted",
-              accessibility,
-              screenRecording,
-              message:
-                "Linux Computer Use needs pyatspi for the accessibility tree and xdotool (X11) or ydotool (Wayland) for input.",
-            }),
-          },
-        ],
+        content: [{ type: "text", text: JSON.stringify({
+          ready: true,
+          session,
+          accessibility: "granted",
+          physicalInput,
+          screenshotProvider,
+          message,
+        }) }],
       };
     },
 
     async stopComputerControl(context) {
       const session = sessionOf(context);
-      session.stopped = true;
       session.observations.clear();
-      session.last = undefined;
       return {};
     },
 

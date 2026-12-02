@@ -1,5 +1,6 @@
 import { SubagentDrilldown } from "@/v4/SubagentDrilldown.js";
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useId, useState } from "react";
+import { PanelRightIcon } from "lucide-react";
 import { TID_V4_SUBAGENT_OPEN_SIDE_PANE, testId } from "@zcode/shared/test-ids";
 import type { ExternalAgentRunRow, SwarmRunRow } from "@zcode/shared/zcode-protocol-v4";
 import { Button } from "@/components/ui/button.js";
@@ -25,20 +26,17 @@ export const SwarmRunRowView = memo(function SwarmRunRowView({
   const { intl } = useZCodeIntl();
   const parentSessionId = context.sessionId;
   const openChildSession = context.onOpenSubagentSession;
-  const [collapsedChildSessionIds, setCollapsedChildSessionIds] = useState<Set<string>>(
-    () => new Set(),
-  );
   return (
     <RowShell rowId={row.rowId}>
       <section
-        className="my-2 rounded-xl border border-border bg-muted/20 px-4 py-3"
+        className="my-2 rounded-lg border border-border bg-surface px-3 py-2"
         data-row-kind="swarmRun"
         data-swarm-run-id={row.swarmRunId}
         data-status={row.status}
         data-testid={`swarm-run-${row.swarmRunId}`}
         aria-label={intl.formatMessage({ id: "conversation.swarm.title" })}
       >
-        <header className="flex items-center justify-between gap-3 text-sm">
+        <header className="flex items-center justify-between gap-3 text-ui-base">
           <strong>{intl.formatMessage({ id: "conversation.swarm.title" })}</strong>
           <span
             className="text-muted-foreground"
@@ -48,13 +46,13 @@ export const SwarmRunRowView = memo(function SwarmRunRowView({
           </span>
         </header>
         {row.taskCount !== undefined ? (
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="mt-1 text-ui-sm text-foreground-subtle">
             {intl.formatMessage({ id: "conversation.swarm.taskCount" }, { count: row.taskCount })}
           </p>
         ) : null}
         {row.status === "completed" || row.status === "failed" || row.status === "cancelled" ? (
           <p
-            className="mt-1 text-xs text-muted-foreground"
+            className="mt-1 text-ui-sm text-foreground-subtle"
             data-testid={`swarm-run-acceptance-${row.swarmRunId}`}
           >
             {intl.formatMessage({
@@ -64,21 +62,23 @@ export const SwarmRunRowView = memo(function SwarmRunRowView({
         ) : null}
         {row.childSessionIds?.length ? (
           <ul
-            className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-ui-xs text-foreground-subtle"
+            className="mt-1 flex flex-wrap gap-1 text-ui-sm"
             aria-label={intl.formatMessage({ id: "conversation.swarm.children" })}
           >
             {row.childSessionIds.map((childSessionId, index) => {
-              const outputCollapsed = collapsedChildSessionIds.has(childSessionId);
-              const outputId = `swarm-child-output-${childSessionId}`;
+              const role = row.childAgentTypes?.[childSessionId];
+              const title =
+                role ??
+                intl.formatMessage({ id: "conversation.swarm.childTitle" }, { index: index + 1 });
               return (
                 <li key={childSessionId}>
                   {parentSessionId && openChildSession ? (
                     <button
                       type="button"
-                      className="cursor-pointer text-primary underline-offset-4 hover:underline"
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-foreground-subtle hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
                       aria-label={intl.formatMessage(
                         { id: "conversation.swarm.openChild" },
-                        { index: index + 1, sessionId: childSessionId },
+                        { title },
                       )}
                       data-testid={testId(TID_V4_SUBAGENT_OPEN_SIDE_PANE, childSessionId)}
                       onClick={() =>
@@ -86,66 +86,67 @@ export const SwarmRunRowView = memo(function SwarmRunRowView({
                           rootSessionId: context.rootSessionId ?? parentSessionId,
                           parentSessionId,
                           childSessionId,
-                          subagentType: "swarm-task",
-                          title: intl.formatMessage(
-                            { id: "conversation.swarm.childTitle" },
-                            { index: index + 1 },
-                          ),
+                          subagentType: role ?? "swarm-task",
+                          title,
                         })
                       }
                     >
-                      {childSessionId}
+                      <PanelRightIcon aria-hidden className="size-3.5 shrink-0" />
+                      {title}
                     </button>
                   ) : (
-                    <span>{childSessionId}</span>
+                    <SwarmChildPreview
+                      childSessionId={childSessionId}
+                      title={title}
+                      context={context}
+                    />
                   )}
-                  {row.childAgentTypes?.[childSessionId] ? (
-                    <span
-                      className="ml-2 text-ui-xs text-foreground-subtlest"
-                      data-testid={`swarm-child-role-${childSessionId}`}
-                    >
-                      {intl.formatMessage(
-                        { id: "conversation.swarm.childRole" },
-                        { role: row.childAgentTypes[childSessionId] },
-                      )}
-                    </span>
-                  ) : null}
-                  <div className="mt-1">
-                    <button
-                      type="button"
-                      className="cursor-pointer text-ui-xs text-foreground-subtle hover:text-foreground"
-                      aria-expanded={!outputCollapsed}
-                      aria-controls={outputId}
-                      data-testid={`swarm-child-output-toggle-${childSessionId}`}
-                      onClick={() =>
-                        setCollapsedChildSessionIds((current) => {
-                          const next = new Set(current);
-                          if (next.has(childSessionId)) next.delete(childSessionId);
-                          else next.add(childSessionId);
-                          return next;
-                        })
-                      }
-                    >
-                      {intl.formatMessage({ id: "chat.toolCall.agent.output" })}
-                    </button>
-                    {!outputCollapsed ? (
-                      <div id={outputId} className="mt-2 rounded-lg border border-border p-2">
-                        <SubagentDrilldown childSessionId={childSessionId} context={context} />
-                      </div>
-                    ) : null}
-                  </div>
                 </li>
               );
             })}
           </ul>
         ) : null}
         {row.summary ? (
-          <p className="mt-2 whitespace-pre-wrap break-words text-sm">{row.summary}</p>
+          <p className="mt-1 whitespace-pre-wrap break-words text-ui-sm">{row.summary}</p>
         ) : null}
       </section>
     </RowShell>
   );
 });
+
+function SwarmChildPreview({
+  childSessionId,
+  title,
+  context,
+}: {
+  childSessionId: string;
+  title: string;
+  context: ConversationRowRenderContext;
+}) {
+  const { intl } = useZCodeIntl();
+  const [collapsed, setCollapsed] = useState(false);
+  const outputId = useId();
+  return (
+    <div>
+      <p className="font-medium">{title}</p>
+      <button
+        type="button"
+        className="cursor-pointer text-ui-sm text-foreground-subtle hover:text-foreground"
+        aria-expanded={!collapsed}
+        aria-controls={outputId}
+        data-testid={`swarm-child-output-toggle-${childSessionId}`}
+        onClick={() => setCollapsed((current) => !current)}
+      >
+        {intl.formatMessage({ id: "chat.toolCall.agent.output" })}
+      </button>
+      {!collapsed ? (
+        <div id={outputId} className="mt-2 rounded-lg border border-border p-2">
+          <SubagentDrilldown childSessionId={childSessionId} context={context} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 export function ExternalAgentRunRowView({
   row,

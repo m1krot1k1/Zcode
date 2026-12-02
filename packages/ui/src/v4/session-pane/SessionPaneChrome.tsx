@@ -50,6 +50,7 @@ import type { useV4Conversation } from "@/v4/V4ConversationContext.js";
 import { V4InteractionDialogs } from "@/v4/V4InteractionDialogs.js";
 import { WorkspaceHookPendingBanner } from "@/v4/WorkspaceHookPendingBanner.js";
 import type { ModelSelectionView } from "@zcode/services";
+import { DEFAULT_PROACTIVE_TASK_SUGGESTIONS_ENABLED } from "@zcode/shared";
 import type {
   AppSettings,
   CodingPlanBillingDiscountConfig,
@@ -565,6 +566,8 @@ export function renderSessionPaneBottomDock(params: RenderSessionPaneBottomDockP
     pendingGuideProjection,
   } = params;
 
+  const taskSuggestionsEnabled =
+    sharedSettings?.proactiveSuggestionsEnabled ?? DEFAULT_PROACTIVE_TASK_SUGGESTIONS_ENABLED;
   const conversationBottomDockContent = readOnly ? null : (
     <>
       {quotaBanner.state.visible &&
@@ -637,14 +640,12 @@ export function renderSessionPaneBottomDock(params: RenderSessionPaneBottomDockP
         />
       ) : null}
       {composerNode}
-      {/* 办公模式显示主动任务推荐；编程模式保留原有小型场景入口。 */}
+      {/* 两种模式共用推荐开关；关闭后，编程模式仍提供原有场景入口。 */}
       {/* 完整视图浮窗只露出输入框，草稿推荐提示不进入浮窗。 */}
-      {isDraft &&
-      !isFloatingPresentation &&
-      (!isOfficeMode || sharedSettings?.proactiveSuggestionsEnabled === true) ? (
+      {isDraft && !isFloatingPresentation && (!isOfficeMode || taskSuggestionsEnabled) ? (
         <ConversationDraftSuggestedPromptsContainer
           className={isOfficeMode ? "mt-4" : "mt-6"}
-          proactive={isOfficeMode}
+          proactive={taskSuggestionsEnabled}
           onOpenAutomations={
             onOpenAutomationsMain && !compactForRemoteControl
               ? (automationTab) => onOpenAutomationsMain(undefined, automationTab)

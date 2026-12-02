@@ -506,3 +506,7 @@ Child finish    -> no parent MCP cleanup
   需要覆盖 child runner/model promise 永不 settle 时，外层 `Agent` 仍能停止等待，静默超时
   需要覆盖 child 没有任何 session event 且 promise 永不 settle 的场景。
 - 所有 spawn、tool call、hook、MCP、task state、notification、resume 事件都携带同一个 `traceId`，并记录 parent session/turn/toolCall/span 关系。
+
+## Корневой планировщик роя
+
+Корневой планировщик отдаёт граф независимых работ, а `RuntimeTaskRegistry` определяет параллелизм нового графа по текущим слотам. Устаревший `max_parallel` из ответа модели не переносится в новый journal. Явный аргумент `Agent.task_graph.max_parallel` и пределы ранее сохранённых графов сохраняют свои значения. Полный контракт описан в [спецификации роя](../../../../../../docs/specs/zcode-swarm-mode.md).

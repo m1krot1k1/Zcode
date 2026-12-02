@@ -90,7 +90,6 @@ export async function runEnhanceCommand(
     ...(options.workspaceIdentity ? { workspaceIdentity: options.workspaceIdentity } : {}),
     ...(options.sessionId ? { sessionId: options.sessionId } : {}),
     target: "chat_user_prompt",
-    style: "structured_engineering",
     draftText: trimmed.slice(0, PROMPT_ENHANCE_MAX_DRAFT_CHARS),
     // CLI не получает структурированные вложения; извлекаем `@file`/`$skill` из текста,
     // иначе модель может молча удалить ссылку на файл и проверка mentions станет no-op.

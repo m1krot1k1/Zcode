@@ -84,8 +84,8 @@ App Settings ToolSearch 模式：配置 schema/patch -> 本地或远程 Host 偏
 runtime-materialization -> runtimeConfig.toolSearch。只在新建/冷恢复取值，热恢复及已有草稿
 不更新；fork/子 Agent 继承。CLI 参数、工具协议/执行/历史均不变。验证 Settings UI 保存到
 最终 provider wire 的真实 E2E，及旧字段缺省、主子作用域、冷恢复与 Host 权威源。
-缺省保持 Off；设置行底部显示实验性与原生模式供应商缓存支持不足时的用量风险，中英文一致，
-不覆盖用户已保存的模式。复用底部说明区域，验证默认关闭、说明可见与原有保存/恢复链路。
+应用缺省 Auto；旧 Host 无此字段与独立 CLI 仍使用 Off。设置行底部保留已有说明，
+已保存的模式继续生效。验证默认 Auto 的请求投影、显式关闭及原有保存/恢复链路。
 
 Local ToolSearch 扩展沿用 [19-tool-search.md](19-tool-search.md) 的真实引用和发现检查点。
 `--toolsearch-mode` 替代旧 enable flag；Local 将连续引用在结果内合并展开为 functions 文本，
@@ -408,6 +408,12 @@ current turn model capability
 - 结构化媒体结果必须通过真实 provider projection 与冷恢复链路验证，不能用直接调用 handler/adapter 的测试代替端到端证据。
 
 ### Windows CUA 开发运行时接入（已确认）
+
+开源 installer 通过桌面 Host 向已启用的官方 `node_repl` 注入原有 CUA 凭据组，
+再由 `node_repl` 进程创建本机 runtime。Windows 不依赖私有 Helper recipe。
+远端 workspace、独立 server、subagent 不获得本机桌面控制权。工具 schema、
+SDK 入口和调用权限沿用现有合同。跨平台验收见
+[open runtime spec](../../../../../docs/specs/computer-use-open-runtime.md)。
 
 Windows 本地源码开发环境新增的仅是 Host backend 对 Windows Computer Use Helper 的
 admission / execution route。它在 `win32` 上显式校验 `ZCODE_CUA_DEV_ROOT` 的

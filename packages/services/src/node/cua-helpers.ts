@@ -1,9 +1,11 @@
 // CUA (Computer Use) helper: предикаты режима authority, разрешение Windows/macOS Helper
 // и динамический MCP-resolver. Node-only (читает env, файловую систему и launch-пути).
 import { readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
+  BROKER_SOCKET_ENV,
   createCuaProductMcpServerResolver,
   createProductCuaHelperHost,
   isPotentialZCodeCuaAgentMcpServer,
@@ -28,10 +30,13 @@ import { getStableCuaPipeName } from "#src/cua-permission-broker/stableCuaTransp
 import { createCanonicalCuaHelperInstaller } from "../cua-permission-broker/cuaHelperInstaller.js";
 import { createServiceLogger, type ServiceLogger } from "#src/logger/serviceLogger.js";
 import { HELPER_APP_NAME } from "@zcode/zcode-cua/broker/helperConstants";
+import { resolveBrokerSocketPath } from "@zcode/zcode-cua/broker/socketPath";
 import {
+  isRemoteWorkspaceIdentity,
   isZCodeCuaInternalFeatureEnabled,
   isZCodeCuaMcpCommand,
   isZCodeCuaMcpPackageArg,
+  ZCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY,
   type ServiceAuthorityMode,
 } from "@zcode/shared";
 
@@ -50,6 +55,29 @@ export type ManagedDefaultCuaProductHelper = {
   helper: DefaultCuaProductHelper;
   seedContext?: CuaProductMcpServerResolverContext;
 };
+
+export function resolveOpenComputerUseLaunchEnv(options: {
+  platform?: NodeJS.Platform;
+  serviceAuthorityMode?: ServiceAuthorityMode;
+  workspaceIdentity?: string;
+  pluginEnabled: boolean;
+}): Record<string, string> {
+  const platform = options.platform ?? process.platform;
+  if (
+    !options.pluginEnabled ||
+    options.serviceAuthorityMode !== "desktop-local" ||
+    isRemoteWorkspaceIdentity(options.workspaceIdentity?.trim() ?? "") ||
+    (platform !== "darwin" && platform !== "win32" && platform !== "linux")
+  ) {
+    return {};
+  }
+  // 开源 runtime 直接从 node_repl 执行。旧 Windows recipe 缺失曾清掉整组启动凭据，
+  // 让已启用的插件在首次 SDK 调用时不可用。凭据仍只交给受信任的 node_repl。
+  return {
+    [BROKER_SOCKET_ENV]: resolveBrokerSocketPath(),
+    [ZCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY]: randomBytes(16).toString("hex"),
+  };
+}
 
 export function shouldEnableDefaultCuaProductHelper(
   options: {

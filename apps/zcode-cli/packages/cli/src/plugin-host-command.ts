@@ -6,6 +6,7 @@ import {
   getCapturedZCodeCuaBrokerCredentials,
   ZCODE_CUA_BROKER_SOCKET_ENV_KEY,
   ZCODE_CUA_NODE_REPL_HOST_ENV_KEY,
+  ZCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY,
 } from "@zcode/shared/runtime-env";
 import { ZCODE_CUA_OFFICIAL_PLUGIN_ID, ZCODE_PLUGIN_ID_ENV_KEY } from "@zcode/shared/mcp";
 import type { RunContext } from "@zcode/shared-types";
@@ -53,11 +54,14 @@ export async function runPluginHostCommand(ctx: RunContext, argv: string[]): Pro
 
     const originalArgv = process.argv;
     const originalBrokerSocket = process.env[ZCODE_CUA_BROKER_SOCKET_ENV_KEY];
+    const originalPluginAuthority = process.env[ZCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY];
     // shared node_repl 把同一凭据组恢复到环境，由 broker bridge 读取；旧的独立 CUA
-    // MCP 不再拥有执行入口。
+    // MCP 不再拥有执行入口。sanitize 把 socket 与 authority 一并剔除进 capture，
+    // node_repl 宿主按完整标记组创建 runtime，因此恢复必须成对，不能只还原 socket。
     process.argv = [process.execPath, serverPath, ...serverArgs];
     if (capturedBrokerCredentials.socket && process.env[ZCODE_CUA_NODE_REPL_HOST_ENV_KEY] === "1") {
       process.env[ZCODE_CUA_BROKER_SOCKET_ENV_KEY] = capturedBrokerCredentials.socket;
+      process.env[ZCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY] = capturedBrokerCredentials.pluginAuthority;
     }
     try {
       await module.main();
@@ -67,6 +71,11 @@ export async function runPluginHostCommand(ctx: RunContext, argv: string[]): Pro
         delete process.env[ZCODE_CUA_BROKER_SOCKET_ENV_KEY];
       } else {
         process.env[ZCODE_CUA_BROKER_SOCKET_ENV_KEY] = originalBrokerSocket;
+      }
+      if (originalPluginAuthority === undefined) {
+        delete process.env[ZCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY];
+      } else {
+        process.env[ZCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY] = originalPluginAuthority;
       }
     }
 

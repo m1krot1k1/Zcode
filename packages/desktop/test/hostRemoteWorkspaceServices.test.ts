@@ -2,6 +2,7 @@ import { Emitter, ChannelClient, ChannelServer, createQueuePair, ProxyChannel } 
 import { describe, expect, it, vi } from "vitest";
 import {
   IClientConfigService,
+  ICodeIntelligenceService,
   IFileService,
   IMediaPreviewService,
   ICredentialService,
@@ -171,6 +172,26 @@ describe("server remote workspace host service wiring", () => {
     expect(services.get(IPluginsService)).toBe(remoteServices.pluginsService);
     expect(services.get(ISubagentsService)).toBe(remoteServices.subagentsService);
     expect(services.get(ISettingsSyncService)).toBe(remoteServices.settingsSyncService);
+  });
+
+  it("forwards the Source Server code index only when the handshake exposed it", () => {
+    const codeIntelligenceService = { getStatus: vi.fn() };
+    const withIndex = createServerRemoteWorkspaceServiceCollection({
+      clientConfigService,
+      targetKind: "server",
+      connectionServices: {
+        ...makeServerRemoteServices(),
+        codeIntelligenceService,
+      } as unknown as IServiceAccessor,
+    });
+    expect(withIndex.getOptional(ICodeIntelligenceService)).toBe(codeIntelligenceService);
+
+    const withoutIndex = createServerRemoteWorkspaceServiceCollection({
+      clientConfigService,
+      targetKind: "server",
+      connectionServices: makeServerRemoteServices(),
+    });
+    expect(withoutIndex.getOptional(ICodeIntelligenceService)).toBeUndefined();
   });
 
   it.each(["ssh", "wsl", "docker", "server"] as const)(

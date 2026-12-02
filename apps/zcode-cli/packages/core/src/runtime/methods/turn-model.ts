@@ -211,6 +211,7 @@ function resolveRootAutoSelection(options: {
   if (supportedLevels.length === 0) return undefined;
   const auto = resolveRootAutoEffort({
     prompt,
+    preferHighestLevel: runtime.config.promptDepth === "max_reasoning",
     planEnabled: intent?.planEnabled,
     hasTaskGraph: TASK_GRAPH_HINT.test(prompt),
     supportedLevels,

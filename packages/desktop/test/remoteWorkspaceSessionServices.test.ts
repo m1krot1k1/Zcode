@@ -34,6 +34,7 @@ function makeServices(id: string): IServiceAccessor {
     broadcastService: { id, service: "broadcast" },
     modelSelectionService: { id, service: "model-selection" },
     providerSettingsService: { id, service: "provider-settings" },
+    codeIntelligenceService: { id, service: "code-index" },
     openCodeAcpRuntime: { id, service: "open-code-acp-runtime" },
   } as unknown as IServiceAccessor;
 }
@@ -72,6 +73,8 @@ describe("buildRemoteWorkspaceSessionServices", () => {
     // workspace hooks（含待审项）永远加载不出来。hooks 读写与 trust 授权必须打到远端。
     expect(merged.hooksService).toBe(remoteServices.hooksService);
     expect(merged.openCodeAcpRuntime).toBeUndefined();
+    // Legacy remotes have no remote index RPC; the local proxy must not scan a remote path.
+    expect(merged.codeIntelligenceService).toBeUndefined();
 
     expect(merged.clientScenesService).toBe(baseServices.clientScenesService);
     expect(merged.settingService).toBe(baseServices.settingService);
@@ -97,6 +100,7 @@ describe("buildRemoteWorkspaceSessionServices", () => {
     expect(merged.oauthService).toBe(remoteServices.oauthService);
     expect(merged.clientScenesService).toBe(remoteServices.clientScenesService);
     expect(merged.broadcastService).toBe(remoteServices.broadcastService);
+    expect(merged.codeIntelligenceService).toBe(remoteServices.codeIntelligenceService);
   });
 
   it("uses server authority for an identified Source connected through SSH", () => {
@@ -113,6 +117,7 @@ describe("buildRemoteWorkspaceSessionServices", () => {
     expect(merged.modelSelectionService).toBe(remoteServices.modelSelectionService);
     expect(merged.providerSettingsService).toBe(remoteServices.providerSettingsService);
     expect(merged.settingService).toBe(remoteServices.settingService);
+    expect(merged.codeIntelligenceService).toBe(remoteServices.codeIntelligenceService);
   });
 
   it("keeps legacy mixed authority for an unidentified SSH attachment", () => {

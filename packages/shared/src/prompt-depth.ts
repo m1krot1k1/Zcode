@@ -5,14 +5,15 @@ import { z } from "zod";
  *
  * Живут в `@zcode/shared`, потому что их читают три слоя:
  * настройки (`validationAppSettings`), рантайм промпта (`apps/zcode-cli/packages/core`)
- * и будущий UI композера (Инкремент 4.6). Один enum на всех: расхождение значений
- * между схемой настроек и рантаймом привело бы к молчаливому сбросу на `standard`.
+ * и UI настроек. Один enum на всех: настройки приложения явно передают свой
+ * профиль в рантайм, а standalone CLI без настройки остаётся на standard.
  */
 export const PROMPT_DEPTH_PROFILES = ["standard", "deep", "max_reasoning"] as const;
 
 export type PromptDepthProfile = (typeof PROMPT_DEPTH_PROFILES)[number];
 
 export const DEFAULT_PROMPT_DEPTH_PROFILE: PromptDepthProfile = "standard";
+export const DEFAULT_APP_PROMPT_DEPTH_PROFILE: PromptDepthProfile = "max_reasoning";
 
 /** Схема для настроек; тот же enum, что и в рантайме. */
 export const promptDepthSchema = z.enum(PROMPT_DEPTH_PROFILES);

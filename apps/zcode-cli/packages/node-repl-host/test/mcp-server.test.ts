@@ -66,9 +66,14 @@ describe("node_repl MCP server", () => {
   });
 
   it("captures Computer Use credentials before the plugin host restores its environment", async () => {
+    expect(captureComputerUseRuntimeFromEnvironment({
+      ZCODE_CUA_PERMISSION_BROKER_SOCKET: "/tmp/deferred-cua.sock",
+    })).toBeUndefined();
     const capturedRuntime = captureComputerUseRuntimeFromEnvironment({
       ZCODE_CUA_PERMISSION_BROKER_SOCKET: "/tmp/deferred-cua.sock",
-      ZCODE_CUA_PERMISSION_BROKER_TOKEN: "deferred-cua-token",
+      ZCODE_CUA_PLUGIN_AUTHORITY: "deferred-cua-authority",
+      ZCODE_CUA_NODE_REPL_HOST: "1",
+      ZCODE_PLUGIN_ID: "computer-use@zcode-plugins-official",
     });
     expect(capturedRuntime).toBeDefined();
 

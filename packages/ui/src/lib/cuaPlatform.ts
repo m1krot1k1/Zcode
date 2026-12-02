@@ -1,7 +1,7 @@
 import type { IPlatformService } from "@zcode/shared";
 
 // macOS 才具备 TCC 权限、授权引导和 Helper 状态轮询；Windows 本地桌面仅复用
-// zcode-cua 插件总开关，不读取 TCC 或 Helper 状态。Linux、普通 Web 和手机远控不展示电脑控制设置。
+// zcode-cua 插件总开关，Linux 行为相同；普通 Web 和手机远控不展示电脑控制设置。
 // 因此权限弹窗、预检和 Helper 状态轮询都必须先判定本地是 macOS desktop。
 // 用 navigator.userAgent 判定，并显式排除 iOS（iPhone/iPad 的 UA 含 Macintosh 子串）。
 //
@@ -16,8 +16,8 @@ function isMacOsDesktopUserAgent(): boolean {
   );
 }
 
-function isWindowsDesktopUserAgent(): boolean {
-  return typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
+function isNonMacDesktopUserAgent(): boolean {
+  return typeof navigator !== "undefined" && /Windows|Linux/i.test(navigator.userAgent);
 }
 
 /**
@@ -33,13 +33,12 @@ export function supportsLocalMacCuaPermissionOnboarding(
 }
 
 /**
- * Windows 本地桌面的 CUA 能力门（与上面的 mac 门对称）。
+ * Windows / Linux 本地桌面的 CUA 能力门。
  *
- * Windows 无 TCC，不读 Helper 权限，因此不能用 openCuaPermissionOnboarding 当 capability 判据；
- * 改用 executeDesktopCommand——它只在 desktop preload 注入，能把 Windows 上的普通浏览器排除掉。
+ * 这两个平台没有 TCC，使用 desktop preload 的 executeDesktopCommand 排除普通浏览器。
  */
-export function supportsLocalWindowsCuaEntry(
+export function supportsLocalNonMacCuaEntry(
   platform: Pick<IPlatformService, "executeDesktopCommand"> | null | undefined,
 ): boolean {
-  return isWindowsDesktopUserAgent() && typeof platform?.executeDesktopCommand === "function";
+  return isNonMacDesktopUserAgent() && typeof platform?.executeDesktopCommand === "function";
 }

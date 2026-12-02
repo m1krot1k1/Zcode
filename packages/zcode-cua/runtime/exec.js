@@ -1,8 +1,20 @@
 /** Process helpers shared by platform backends. Never throws for a non-zero exit. */
 import { spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const DEFAULT_TIMEOUT_MS = 20_000;
 const DEFAULT_MAX_BUFFER = 32 * 1024 * 1024;
+
+export async function withScratchRaster(capture) {
+  const directory = await mkdtemp(join(tmpdir(), "zcode-cua-raster-"));
+  try {
+    return await capture(join(directory, "frame.png"));
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
 
 export function run(command, args = [], options = {}) {
   const {
@@ -97,6 +109,8 @@ export function run(command, args = [], options = {}) {
         aborted,
       });
     });
+    // 命令启动失败或取消时子进程会提前关掉 stdin；由 error/close 提供执行结果。
+    child.stdin.on("error", () => undefined);
     if (input !== undefined && input !== null) child.stdin.end(input);
     else child.stdin.end();
   });

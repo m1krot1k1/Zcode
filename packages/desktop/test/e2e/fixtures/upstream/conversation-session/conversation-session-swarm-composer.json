@@ -12,7 +12,7 @@
         "source": "synthetic",
         "syntheticReason": "Deterministic JSON response exercises runtime-owned swarm dispatch without a real model request."
       },
-      "maxMatches": 1,
+      "maxMatches": 2,
       "match": {
         "method": "POST",
         "pathIncludes": "/messages",
@@ -39,7 +39,7 @@
         "source": "synthetic",
         "syntheticReason": "After both child requests overlap, stream an alpha partial marker and hold the still-running response at a local gate until the E2E releases it."
       },
-      "maxMatches": 1,
+      "maxMatches": 2,
       "match": {
         "method": "POST",
         "pathIncludes": "/messages",
@@ -97,7 +97,7 @@
         "source": "synthetic",
         "syntheticReason": "After both child requests overlap, stream a beta partial marker and hold the still-running response at a local gate until the E2E releases it."
       },
-      "maxMatches": 1,
+      "maxMatches": 2,
       "match": {
         "method": "POST",
         "pathIncludes": "/messages",
@@ -153,9 +153,9 @@
         "kind": "main",
         "timingPolicy": "controlled-stream",
         "source": "synthetic",
-        "syntheticReason": "Separate local gate holds root synthesis before any text so the test can assert live child previews while the root remains running."
+        "syntheticReason": "Separate local gate holds root synthesis before any text so the test can assert live child tabs while the root remains running."
       },
-      "maxMatches": 1,
+      "maxMatches": 2,
       "match": {
         "method": "POST",
         "pathIncludes": "/messages",

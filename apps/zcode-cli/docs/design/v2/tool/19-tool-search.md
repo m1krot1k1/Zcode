@@ -2,13 +2,13 @@
 
 ## App Settings 模式
 
-常规设置提供 `toolSearchMode: auto | local | off`，缺省 `off`。`auto` 按每次请求的
+常规设置提供 `toolSearchMode: auto | local | off`，缺省 `auto`。`auto` 按每次请求的
 实际 Model 决定 Native/Local；`local` 固定走 Local，沿用能力校验；`off` 使用全量工具。
 CLI 四值参数及默认 Off 不变，独立 CLI 不读取 App Settings。
 
 工具搜索设置行底部常驻显示实验性说明：模型供应商未完整支持原生 ToolSearch 时，
 使用原生模式可能导致缓存失效并增加 Token 用量。中英文文案含义一致，复用设置行的底部
-说明区域与主题文字样式。缺省 Off 不覆盖用户已保存的 Auto/Local 选择，不改变现有生效时机。
+说明区域与主题文字样式。缺省 Auto 保留已迁移设置中的手动模式选择及现有生效时机。
 
 ```text
 Settings -> Host SettingService / setting.json
@@ -23,7 +23,7 @@ Settings -> Host SettingService / setting.json
 不增加 RPC、逐轮读取、session 模式持久化或数据库 migration。旧 Host 响应缺省字段按 Off。
 桌面 continuous 与手机 replayable 的交付边界保持不变。
 
-验收：三值读写及非法值拒绝；旧设置/协议缺省 Off；新建/冷恢复读取新值、热恢复不变；
+验收：三值读写及非法值拒绝；应用缺省 Auto、旧协议缺省 Off；新建/冷恢复读取新值、热恢复不变；
 fork/子 Agent 继承；本地/远程 Host 透传。Desktop E2E 通过真实设置 UI 保存并检查最终
 provider wire：Off 全量、Auto 的 Coding Plan Native 与普通 provider Local、显式 Local
 搜索和包装调用成功，以及修改后当前会话保持原值、冷恢复按新值投影已有引用。

@@ -48,6 +48,7 @@ export function toSessionSnapshot<TServices, TCapabilities>(
     ...(session.workspacePath ? { workspacePath: session.workspacePath } : {}),
     ...(session.workspaceIdentity ? { workspaceIdentity: session.workspaceIdentity } : {}),
     ...(session.workspacePurpose ? { workspacePurpose: session.workspacePurpose } : {}),
+    ...(session.codeIntelligence ? { codeIntelligence: true } : {}),
     generation: session.generation,
     state: session.state,
     sourceAvailability: session.sourceAvailability,

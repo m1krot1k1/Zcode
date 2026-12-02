@@ -35,12 +35,15 @@ for (const minify of [false, true]) {
       await writeFile(
         serverPath,
         `const socketVisibleAtImport = process.env.ZCODE_CUA_PERMISSION_BROKER_SOCKET !== undefined;
+const authorityVisibleAtImport = process.env.ZCODE_CUA_PLUGIN_AUTHORITY !== undefined;
 export async function main() {
   process.stdout.write(JSON.stringify({
     args: process.argv.slice(2),
     nodeEnvRemoved: process.env.NODE_ENV === undefined,
     socketVisibleAtImport,
     socketVisibleAtMain: process.env.ZCODE_CUA_PERMISSION_BROKER_SOCKET !== undefined,
+    authorityVisibleAtImport,
+    authorityVisibleAtMain: process.env.ZCODE_CUA_PLUGIN_AUTHORITY !== undefined,
     tokenVisibleAtMain: process.env.ZCODE_CUA_PERMISSION_BROKER_TOKEN !== undefined,
   }));
 }`,
@@ -86,6 +89,8 @@ export async function main() {
         nodeEnvRemoved: true,
         socketVisibleAtImport: false,
         socketVisibleAtMain: false,
+        authorityVisibleAtImport: false,
+        authorityVisibleAtMain: false,
         tokenVisibleAtMain: false,
       });
 
@@ -114,6 +119,8 @@ export async function main() {
         // 确认是可信 node_repl 宿主后才恢复到 env，供 broker bridge 读取。
         socketVisibleAtImport: false,
         socketVisibleAtMain: true,
+        authorityVisibleAtImport: false,
+        authorityVisibleAtMain: true,
         // token 已从凭据组删除，宿主不再恢复它。
         tokenVisibleAtMain: false,
       });

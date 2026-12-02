@@ -18,7 +18,7 @@
   - `off` иначе.
 - `local` скрывает deferred-схемы, оставляет `ToolSearch`/`DeferredToolCall` и resident
   tools; MCP-инструменты считаются deferred.
-- **Fresh settings** (нет persisted `toolSearchMode`) сохраняют безопасный default `off`.
+- **Fresh settings** без сохранённого `toolSearchMode` используют `auto`.
 - **Existing explicit `off`** — это старый default, который нельзя отличить от
   осознанного opt-out. Один раз мигрируем его в `auto` (`toolSearchModeMigrationVersion: 1`).
   После миграции явный `off` пользователя сохраняется навсегда.
@@ -47,16 +47,15 @@
 
 ## 5. Тесты
 
-- `packages/shared/test/appSettings.test.ts`: fresh off, existing off → auto once,
+- `packages/shared/test/appSettings.test.ts`: fresh auto, existing off → auto once,
   explicit off after migration preserved, invalid modes rejected.
 - `apps/zcode-cli/packages/core/tests/tool-search.test.ts`: auto → local/native/off.
-- Desktop E2E ToolSearch settings остаётся на явных режимах; default fresh app data
-  не меняется.
+- Desktop E2E проверяет default Auto и конечный запрос, затем явно выбирает Off и
+  проверяет передачу на следующую сессию.
 
 ## 6. Что не входит
 
 - Lazy MCP server connection (схемы скрываются, но серверы могут подключаться).
 - Observation masking старых tool-результатов.
 - Снижение `workingContextCeilingTokens`.
-- Автоматическое включение для fresh install без persisted mode; это отдельное решение
-  после A/B.
+- Самостоятельный CLI и совместимость со старым Host, который не передаёт поле, используют Off.

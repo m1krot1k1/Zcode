@@ -5,8 +5,9 @@ import {
   TID_SIDE_PANE_TOGGLE,
   TID_WORKSPACE_HEADER,
   TID_WORKSPACE_TITLE,
+  TID_V4_COMPOSER_INPUT,
 } from "@zcode/shared/test-ids";
-import { clearAppData } from "../helpers/desktop-app.js";
+import { clearAppData, setInputValueByTestIdDom } from "../helpers/desktop-app.js";
 import { prepareV4ConversationE2E } from "../helpers/v4-conversation.js";
 
 const TAB_SELECTOR = "[data-side-pane-tab-id]";
@@ -54,14 +55,22 @@ describe("Side Pane Tab responsive interactions", () => {
     }
     expect(await $(`[data-testid="${TID_WORKSPACE_TITLE}"]`).isExisting()).toBe(false);
     expect(await readHeaderBorderBottomColor()).toBe("rgba(0, 0, 0, 0)");
-    expect(
-      await browser.execute((slotSelector) => {
-        const slot = document.querySelector<HTMLElement>(slotSelector);
-        if (!slot) return null;
-        const style = window.getComputedStyle(slot);
-        return { height: style.height, position: style.position };
-      }, DRAFT_SUGGESTED_PROMPTS_SLOT_SELECTOR),
-    ).toEqual({ height: "32px", position: "static" });
+    const recommendations = await $(DRAFT_SUGGESTED_PROMPTS_SLOT_SELECTOR);
+    await recommendations.$("ul [data-draft-suggested-prompt]").waitForDisplayed({
+      timeout: 10_000,
+    });
+    expect((await recommendations.getCSSProperty("position")).value).toBe("static");
+    expect(await recommendations.getSize("height")).toBeGreaterThan(32);
+    const entries = await recommendations.$$("ul [data-draft-suggested-prompt]");
+    expect(entries).toHaveLength(3);
+    await entries[0]!.click();
+    const composer = await $(`[data-testid="${TID_V4_COMPOSER_INPUT}"]`);
+    await browser.waitUntil(async () => (await composer.getText()).trim().length > 0, {
+      timeout: 15_000,
+      timeoutMsg: "The coding recommendation did not populate the draft",
+    });
+    expect(await header.getAttribute("data-workspace-header-variant")).toBe("draft");
+    await setInputValueByTestIdDom(TID_V4_COMPOSER_INPUT, "");
 
     const sidePaneToggle = await $(`[data-testid="${TID_SIDE_PANE_TOGGLE}"]`);
     await sidePaneToggle.waitForClickable({ timeout: 10_000 });

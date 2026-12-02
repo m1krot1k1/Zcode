@@ -11,6 +11,10 @@ export function buildRemoteWorkspaceSessionServices(
     // Identified Source Server workspaces bypass this merge and use the server-owned ACP service.
     openCodeAcpRuntime: undefined,
     fileService: remoteServices.fileService,
+    // 修复原因: legacy SSH/WSL/Docker 没有远端索引 RPC；baseServices 里的本地索引会把
+    // 远端 workspacePath 当成本机路径扫描，UI 会显示一个内容错误的"可用"索引。
+    // 只有 Source Server 通过完整远端服务集合提供 codeIntelligenceService。
+    codeIntelligenceService: undefined,
     // 根因：遗漏此覆盖会用本机输出根目录校验远端 HTML，合法文件也被判越界。
     // 文件读取走执行端；useGenUi 的状态与沙箱仍取 desktop base services。
     genUiService: remoteServices.genUiService,

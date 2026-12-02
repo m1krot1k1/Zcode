@@ -48,21 +48,27 @@ describe("ToolSearch Settings 的启动与恢复策略", () => {
     await newToolSearchTask();
     await openSettings();
     expect(await browser.$(`[data-testid="${TID_SETTINGS_TOOL_SEARCH_SELECT}"]`).getText()).toMatch(
-      /^(关闭|Off)$/u,
+      /^(自动|Auto|Автоматически)$/u,
     );
-    expect((await readSettings()).toolSearchMode ?? "off").toBe("off");
+    expect((await readSettings()).toolSearchMode ?? "auto").toBe("auto");
     const select = await browser.$(`[data-testid="${TID_SETTINGS_TOOL_SEARCH_SELECT}"]`);
     const notice = await select.$("./ancestor::div[contains(@class, 'border-t')][1]/div[last()]/p");
     await notice.scrollIntoView();
     await notice.waitForDisplayed({ timeout: 10_000 });
     expect(await notice.getText()).toMatch(
-      /实验性功能。.*原生 ToolSearch.*缓存失效.*Token 用量|Experimental feature\..*native ToolSearch.*prompt caching.*token usage/u,
+      /实验性功能。.*原生 ToolSearch.*缓存失效.*Token 用量|Experimental feature\..*native ToolSearch.*prompt caching.*token usage|Экспериментальная функция\..*Нативный режим.*кэширование промпта.*расход токенов/u,
     );
     expect(await notice.getLocation("y")).toBeGreaterThanOrEqual(
       (await select.getLocation("y")) + (await select.getSize("height")),
     );
     await closeSettings();
-    const [off] = await toolSearchTurn("E2E_TOOLSEARCH_SETTINGS_DEFAULT 检查默认模式。");
+    const [defaultAuto] = await toolSearchTurn("E2E_TOOLSEARCH_SETTINGS_DEFAULT 检查默认模式。");
+    expectToolSearchUnloaded(defaultAuto!);
+    const defaultSession = (await getV4PaneSnapshot()).sessionId!;
+
+    await setMode("off", defaultSession);
+    await newToolSearchTask();
+    const [off] = await toolSearchTurn("E2E_TOOLSEARCH_SETTINGS_OFF 检查显式关闭。");
     expectToolSearchDisabled(off!);
     const offSession = (await getV4PaneSnapshot()).sessionId!;
 
@@ -144,7 +150,9 @@ describe("ToolSearch Settings 的启动与恢复策略", () => {
 async function expectSearchSummary() {
   const callId = "toolu_settings_search";
   const snapshot = await waitForToolCallBlockByToolCallId(callId);
-  expect(snapshot.text).toMatch(/搜索工具：TodoWrite|Search tools: TodoWrite/u);
+  expect(snapshot.text).toMatch(
+    /搜索工具：TodoWrite|Search tools: TodoWrite|Поиск инструментов: TodoWrite/u,
+  );
   const block = await browser.$(`[data-testid="${snapshot.testId}"]`);
   const summary = await block.$(`[data-testid="${testId(TID_TOOL_SUMMARY_TRIGGER, callId)}"]`);
   expect(await summary.getAttribute("role")).not.toBe("button");
@@ -182,7 +190,11 @@ async function setMode(mode: AppToolSearchMode, sessionId: string) {
   );
   await option.waitForDisplayed({ timeout: 10_000 });
   await option.click();
-  const labels = { auto: ["自动", "Auto"], local: ["本地", "Local"], off: ["关闭", "Off"] };
+  const labels = {
+    auto: ["自动", "Auto", "Автоматически"],
+    local: ["本地", "Local", "Локально"],
+    off: ["关闭", "Off", "Выкл."],
+  };
   await browser.waitUntil(
     async () =>
       (await readSettings()).toolSearchMode === mode &&

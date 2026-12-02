@@ -175,7 +175,11 @@ export function resolveAppRuntimeConfig(input: {
     pluginMcpServers ?? {},
   );
   const cuaBridgeServerNames = new Set(trustedOfficialCuaServerNames);
-  if (pluginRuntimeFeatures?.computerUse === true && configuredMcpServers.node_repl) {
+  if (
+    pluginRuntimeFeatures?.computerUse === true &&
+    builtInMcpServers?.node_repl &&
+    configuredMcpServers.node_repl === builtInMcpServers.node_repl
+  ) {
     // node_repl 需要 broker 注入，但不是 CUA MCP server。注入资格与官方 CUA 图片
     // authority 必须分开；把它塞进 trustedOfficialCuaServerNames 会让整个
     // 通用 node_repl 结果被误送进 exact-raster gate，Browser 截图和 console 日志都会失败。
