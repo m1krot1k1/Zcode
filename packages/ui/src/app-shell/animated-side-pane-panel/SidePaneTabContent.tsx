@@ -58,6 +58,7 @@ type TabContentProps = Pick<
   | "onOpenCodeViewer"
   | "onOpenFileLink"
   | "onOpenSubagentSession"
+  | "onOpenSubagentDirectory"
   | "onOpenWorkflowActorSession"
   | "onOpenWorkflowWorkspace"
   | "onOpenWorkflowArtifact"
@@ -134,6 +135,7 @@ export function SidePaneTabContent({
   onOpenCodeViewer,
   onOpenFileLink,
   onOpenSubagentSession,
+  onOpenSubagentDirectory,
   onOpenWorkflowActorSession,
   onOpenWorkflowWorkspace,
   onOpenWorkflowArtifact,
@@ -206,6 +208,7 @@ export function SidePaneTabContent({
                 onOpenCodeViewer={onOpenCodeViewer}
                 onOpenFileLink={onOpenFileLink}
                 onOpenSubagentSession={onOpenSubagentSession}
+                onOpenSubagentDirectory={onOpenSubagentDirectory}
                 onOpenBackgroundBash={onOpenBackgroundBash}
               />
             ) : tab.type === "subagent-directory" ? (

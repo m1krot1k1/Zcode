@@ -2,6 +2,7 @@ import { memo, useMemo } from "react";
 import type { MessageFileLinkTarget } from "@/components/ai-elements/message.js";
 import type { CodeViewerSource } from "@/lib/codeViewer.js";
 import type {
+  OpenScopedSubagentDirectorySideTabRequest,
   OpenScopedSubagentSideTabRequest,
   OpenBackgroundBashSideTabRequest,
   SubagentSessionSidePaneTab,
@@ -18,6 +19,7 @@ export const SubagentSessionSidePane = memo(function SubagentSessionSidePane({
   onOpenCodeViewer,
   onOpenFileLink,
   onOpenSubagentSession,
+  onOpenSubagentDirectory,
   onOpenBackgroundBash,
 }: {
   tab: SubagentSessionSidePaneTab;
@@ -28,6 +30,7 @@ export const SubagentSessionSidePane = memo(function SubagentSessionSidePane({
   onOpenFileLink?: (target: MessageFileLinkTarget) => void;
   onOpenBackgroundBash?: (request: OpenBackgroundBashSideTabRequest) => void;
   onOpenSubagentSession: (request: OpenScopedSubagentSideTabRequest) => void;
+  onOpenSubagentDirectory: (request: OpenScopedSubagentDirectorySideTabRequest) => void;
 }) {
   const scope = useMemo<PaneWorkspaceScope>(
     () => ({
@@ -57,6 +60,7 @@ export const SubagentSessionSidePane = memo(function SubagentSessionSidePane({
         onOpenCodeViewer={onOpenCodeViewer}
         onOpenFileLink={onOpenFileLink}
         onOpenSubagentSession={onOpenSubagentSession}
+        onOpenSubagentDirectory={onOpenSubagentDirectory}
         onOpenBackgroundBash={onOpenBackgroundBash}
       />
     </V4PaneConversationProvider>

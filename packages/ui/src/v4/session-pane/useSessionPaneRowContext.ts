@@ -13,6 +13,7 @@ import type {
   OpenScopedWorkflowArtifactSideTabRequest,
   OpenScopedWorkflowRunSideTabRequest,
   OpenScopedWorkflowWorkspaceSideTabRequest,
+  OpenSubagentDirectorySideTabRequest,
   OpenSubagentSideTabRequest,
   OpenWorkflowActorSessionSideTabRequest,
   OpenWorkflowArtifactSideTabRequest,
@@ -46,6 +47,8 @@ export interface UseSessionPaneRowContextParams {
   onOpenCodeViewer: ((source: CodeViewerSource) => void) | undefined;
   onOpenFileLink: ((target: MessageFileLinkTarget) => void) | undefined;
   onOpenSubagentSession: ((request: OpenScopedSubagentSideTabRequest) => void) | undefined;
+  /** 宿主确实提供代理目录侧板（非手机/紧凑布局）。 */
+  subagentDirectoryAvailable: boolean;
   onOpenPlanDetail: ((request: OpenScopedPlanDetailSideTabRequest) => void) | undefined;
   onOpenWorkflowRun: ((request: OpenScopedWorkflowRunSideTabRequest) => void) | undefined;
   onOpenWorkflowArtifact: ((request: OpenScopedWorkflowArtifactSideTabRequest) => void) | undefined;
@@ -75,6 +78,7 @@ export interface UseSessionPaneRowContextParams {
   handlePreviewFileRewind: ConversationRowRenderContext["previewFileRewind"];
   handleApplyFileRewind: ConversationRowRenderContext["applyFileRewind"];
   handleOpenSubagentSession: (request: OpenSubagentSideTabRequest) => void;
+  handleOpenSubagentDirectory: (request: OpenSubagentDirectorySideTabRequest) => void;
   handleOpenPlanDetail: (request: OpenPlanDetailSideTabRequest) => void;
   handleOpenWorkflowRun: (request: OpenWorkflowRunSideTabRequest) => void;
   handleOpenWorkflowActorSession: (request: OpenWorkflowActorSessionSideTabRequest) => void;
@@ -125,6 +129,7 @@ export function useSessionPaneRowContext(params: UseSessionPaneRowContextParams)
     onOpenCodeViewer,
     onOpenFileLink,
     onOpenSubagentSession,
+    subagentDirectoryAvailable,
     onOpenPlanDetail,
     onOpenWorkflowRun,
     onOpenWorkflowArtifact,
@@ -150,6 +155,7 @@ export function useSessionPaneRowContext(params: UseSessionPaneRowContextParams)
     handlePreviewFileRewind,
     handleApplyFileRewind,
     handleOpenSubagentSession,
+    handleOpenSubagentDirectory,
     handleOpenPlanDetail,
     handleOpenWorkflowRun,
     handleOpenWorkflowActorSession,
@@ -203,6 +209,10 @@ export function useSessionPaneRowContext(params: UseSessionPaneRowContextParams)
       onOpenFileLink,
       onOpenSubagentSession:
         runtimeReady && onOpenSubagentSession ? handleOpenSubagentSession : undefined,
+      onOpenSubagentDirectory:
+        runtimeReady && sessionId && subagentDirectoryAvailable
+          ? handleOpenSubagentDirectory
+          : undefined,
       onOpenPlanDetail: runtimeReady && onOpenPlanDetail ? handleOpenPlanDetail : undefined,
       onOpenWorkflowRun: runtimeReady && onOpenWorkflowRun ? handleOpenWorkflowRun : undefined,
       onOpenWorkflowActor:
@@ -282,7 +292,9 @@ export function useSessionPaneRowContext(params: UseSessionPaneRowContextParams)
       assistantPreviewPptxAutoOpenTarget,
       onOpenFileLink,
       onOpenSubagentSession,
+      subagentDirectoryAvailable,
       handleOpenSubagentSession,
+      handleOpenSubagentDirectory,
       onOpenPlanDetail,
       handleOpenPlanDetail,
       onOpenWorkflowRun,

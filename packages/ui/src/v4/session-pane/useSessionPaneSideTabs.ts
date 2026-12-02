@@ -115,6 +115,66 @@ export interface UseSessionPaneSideTabsParams {
   dispatchCommand: SessionPaneDispatchCommand;
 }
 
+export interface LiveAgentsDirectoryKeyOptions {
+  compactForRemoteControl: boolean;
+  focused: boolean;
+  hasDirectoryOpener: boolean;
+  isMobileTextInputViewport: boolean;
+  readOnly: boolean;
+  runtimeReady: boolean;
+  selectionSideChat: boolean;
+  sessionId: string | null;
+  snapshot: ConversationSnapshot | null;
+  status: ConversationStoreState["status"];
+}
+
+/**
+ * 自动打开「代理目录」的键：一次运行只开一次。
+ *
+ * 先取正在运行的 swarm 行；`/start` 等直接子代理没有 swarm 行，退回到运行中子会话 id 集合。
+ * 键只回答「这是不是新的一次运行」；是否已有侧板、是否聚焦等门禁在同一个函数里判断，
+ * 不留下第二套条件。
+ */
+export function resolveLiveAgentsDirectoryKey({
+  compactForRemoteControl,
+  focused,
+  hasDirectoryOpener,
+  isMobileTextInputViewport,
+  readOnly,
+  runtimeReady,
+  selectionSideChat,
+  sessionId,
+  snapshot,
+  status,
+}: LiveAgentsDirectoryKeyOptions): string | undefined {
+  if (
+    !focused ||
+    !runtimeReady ||
+    status !== "live" ||
+    readOnly ||
+    selectionSideChat ||
+    compactForRemoteControl ||
+    isMobileTextInputViewport ||
+    !hasDirectoryOpener ||
+    !sessionId ||
+    snapshot?.sessionId !== sessionId ||
+    snapshot.control.phase !== "running"
+  ) {
+    return undefined;
+  }
+  const runningSwarmRow = snapshot.rows.window.findLast(
+    // 显式类型谓词：findLast 的布尔谓词不会收窄行联合，直接访问 swarmRunId 会破坏 typecheck。
+    (row): row is SwarmRunRow =>
+      row.kind === "swarmRun" && row.status === "running" && Boolean(row.childSessionIds?.length),
+  );
+  if (runningSwarmRow) return `swarm:${runningSwarmRow.swarmRunId}`;
+  const runningChildIds = (snapshot.subagents?.running ?? [])
+    .map((subagent) => subagent.childSessionId)
+    .sort();
+  if (runningChildIds.length === 0) return undefined;
+  return `subagents:${runningChildIds.join("\u0000")}`;
+}
+
 export function useSessionPaneSideTabs(params: UseSessionPaneSideTabsParams) {
   const {
     sessionId,
@@ -187,34 +247,34 @@ export function useSessionPaneSideTabs(params: UseSessionPaneSideTabsParams) {
       workspacePath,
     ],
   );
-  const openedSwarmDirectoryRuns = useRef(new Set<string>());
-  const liveSwarmRunId =
-    focused &&
-    runtimeReady &&
-    state.status === "live" &&
-    !readOnly &&
-    !selectionSideChat &&
-    !compactForRemoteControl &&
-    !isMobileTextInputViewport &&
-    onOpenSubagentDirectory &&
-    sessionId &&
-    snapshot?.sessionId === sessionId &&
-    snapshot.control.phase === "running"
-      ? snapshot.rows.window.findLast(
-          // 显式类型谓词：findLast 的布尔谓词不会收窄行联合，直接访问 swarmRunId 会破坏 typecheck。
-          (row): row is SwarmRunRow =>
-            row.kind === "swarmRun" &&
-            row.status === "running" &&
-            Boolean(row.childSessionIds?.length),
-        )?.swarmRunId
-      : undefined;
+  // 一次父会话只自动打开一次：新一波 agent 不应把用户已经选中的子页签抢走。
+  const openedAgentsDirectorySessions = useRef(new Set<string>());
+  const liveAgentsDirectoryKey = resolveLiveAgentsDirectoryKey({
+    compactForRemoteControl,
+    focused,
+    hasDirectoryOpener: Boolean(onOpenSubagentDirectory),
+    isMobileTextInputViewport,
+    readOnly,
+    runtimeReady,
+    selectionSideChat,
+    sessionId,
+    snapshot,
+    status: state.status,
+  });
   useEffect(() => {
-    if (!sessionId || !liveSwarmRunId || openedSwarmDirectoryRuns.current.has(liveSwarmRunId))
+    if (
+      !sessionId ||
+      !liveAgentsDirectoryKey ||
+      openedAgentsDirectorySessions.current.has(sessionId)
+    )
       return;
     // 修复：行内预览会订阅每个子会话。只打开已有的目录一次，避免后续事件抢回已选的子页签。
-    openedSwarmDirectoryRuns.current.add(liveSwarmRunId);
+    // 键同时覆盖 swarm 行与直接运行的子代理集合：`/start` 启动的代理也要出现面板。
+    openedAgentsDirectorySessions.current.add(sessionId);
     handleOpenSubagentDirectory({ parentSessionId: sessionId });
-  }, [handleOpenSubagentDirectory, liveSwarmRunId, sessionId]);
+  }, [handleOpenSubagentDirectory, liveAgentsDirectoryKey, sessionId]);
+  // 行内「所有代理」入口只在真的有侧板时出现；手机/紧凑布局保留内联预览。
+  const subagentDirectoryAvailable = Boolean(onOpenSubagentDirectory) && !compactForRemoteControl;
 
   const handleOpenPlanDetail = useCallback(
     (request: OpenPlanDetailSideTabRequest) => {
@@ -710,6 +770,7 @@ export function useSessionPaneSideTabs(params: UseSessionPaneSideTabsParams) {
   return {
     handleOpenSubagentSession,
     handleOpenSubagentDirectory,
+    subagentDirectoryAvailable,
     handleOpenPlanDetail,
     handleOpenWorkflowRun,
     handleOpenWorkflowActorSession,

@@ -97,6 +97,7 @@ export function AnimatedSidePanePanel({
   onOpenCodeViewer,
   onOpenFileLink,
   onOpenSubagentSession,
+  onOpenSubagentDirectory,
   onOpenWorkflowActorSession,
   onOpenWorkflowWorkspace,
   onOpenWorkflowArtifact,
@@ -423,6 +424,7 @@ export function AnimatedSidePanePanel({
                     onOpenCodeViewer={onOpenCodeViewer}
                     onOpenFileLink={onOpenFileLink}
                     onOpenSubagentSession={onOpenSubagentSession}
+                    onOpenSubagentDirectory={onOpenSubagentDirectory}
                     onOpenWorkflowActorSession={onOpenWorkflowActorSession}
                     onOpenWorkflowWorkspace={onOpenWorkflowWorkspace}
                     onOpenWorkflowArtifact={onOpenWorkflowArtifact}

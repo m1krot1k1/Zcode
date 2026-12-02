@@ -1,10 +1,23 @@
 import { SubagentDrilldown } from "@/v4/SubagentDrilldown.js";
 import { memo, useEffect, useId, useState } from "react";
-import { PanelRightIcon } from "lucide-react";
+import {
+  BanIcon,
+  CheckCircle2Icon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CircleAlertIcon,
+  CircleDashedIcon,
+  LoaderCircleIcon,
+  NetworkIcon,
+  PanelRightIcon,
+} from "lucide-react";
 import { TID_V4_SUBAGENT_OPEN_SIDE_PANE, testId } from "@zcode/shared/test-ids";
 import type { ExternalAgentRunRow, SwarmRunRow } from "@zcode/shared/zcode-protocol-v4";
+import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
+import { cn } from "@/components/lib/utils.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { formatTaskRelativeTime } from "@/lib/taskListItemPresentation.js";
 import { type ConversationRowRenderContext } from "@/v4/conversationRowContext.js";
 import { RowShell } from "@/v4/conversation-row-view/RowShell.js";
 
@@ -16,6 +29,63 @@ const SWARM_STATUS_MESSAGE_IDS: Record<SwarmRunRow["status"], string> = {
   cancelled: "conversation.swarm.status.cancelled",
 };
 
+const SWARM_STATUS_TONE: Record<
+  SwarmRunRow["status"],
+  { rail: string; accent: string; pill: string }
+> = {
+  planning: {
+    rail: "bg-warning",
+    accent: "text-warning",
+    pill: "bg-warning-surface text-warning-surface-foreground",
+  },
+  running: {
+    rail: "bg-warning",
+    accent: "text-warning",
+    pill: "bg-warning-surface text-warning-surface-foreground",
+  },
+  completed: {
+    rail: "bg-success",
+    accent: "text-success",
+    pill: "bg-success-surface text-success-surface-foreground",
+  },
+  failed: {
+    rail: "bg-destructive",
+    accent: "text-destructive",
+    pill: "bg-destructive-surface text-destructive-surface-foreground",
+  },
+  cancelled: {
+    rail: "bg-foreground-subtlest",
+    accent: "text-foreground-subtlest",
+    pill: "bg-surface text-foreground-subtle",
+  },
+};
+
+function SwarmStatusIcon({
+  status,
+  className,
+}: {
+  status: SwarmRunRow["status"];
+  className?: string;
+}) {
+  switch (status) {
+    case "running":
+      return <LoaderCircleIcon aria-hidden className={cn("animate-spin", className)} />;
+    case "planning":
+      return <CircleDashedIcon aria-hidden className={className} />;
+    case "completed":
+      return <CheckCircle2Icon aria-hidden className={className} />;
+    case "failed":
+      return <CircleAlertIcon aria-hidden className={className} />;
+    case "cancelled":
+      return <BanIcon aria-hidden className={className} />;
+  }
+}
+
+function swarmInitial(title: string): string | null {
+  const first = Array.from(title.trim())[0];
+  return first ? first.toUpperCase() : null;
+}
+
 export const SwarmRunRowView = memo(function SwarmRunRowView({
   row,
   context,
@@ -26,33 +96,150 @@ export const SwarmRunRowView = memo(function SwarmRunRowView({
   const { intl } = useZCodeIntl();
   const parentSessionId = context.sessionId;
   const openChildSession = context.onOpenSubagentSession;
+  const openDirectory = context.onOpenSubagentDirectory;
+  const tone = SWARM_STATUS_TONE[row.status];
+  const statusLabel = intl.formatMessage({ id: SWARM_STATUS_MESSAGE_IDS[row.status] });
+  const relativeTime = formatTaskRelativeTime(row.createdAt, intl);
+  const headerMeta =
+    row.taskCount !== undefined
+      ? intl.formatMessage(
+          { id: "conversation.swarm.headerMeta" },
+          { count: String(row.taskCount), time: relativeTime },
+        )
+      : relativeTime;
+  const openDirectoryForRow =
+    parentSessionId && openDirectory
+      ? () =>
+          openDirectory({
+            parentSessionId,
+            rootSessionId: context.rootSessionId ?? parentSessionId,
+          })
+      : null;
   return (
     <RowShell rowId={row.rowId}>
       <section
-        className="my-2 rounded-lg border border-border bg-surface px-3 py-2"
+        className="my-2 rounded-xl border border-border bg-card px-3 py-3"
         data-row-kind="swarmRun"
         data-swarm-run-id={row.swarmRunId}
         data-status={row.status}
         data-testid={`swarm-run-${row.swarmRunId}`}
         aria-label={intl.formatMessage({ id: "conversation.swarm.title" })}
       >
-        <header className="flex items-center justify-between gap-3 text-ui-base">
-          <strong>{intl.formatMessage({ id: "conversation.swarm.title" })}</strong>
+        <header className="flex min-w-0 items-start gap-2.5">
           <span
-            className="text-muted-foreground"
-            data-testid={`swarm-run-status-${row.swarmRunId}`}
+            aria-hidden
+            className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-surface text-foreground-subtle"
           >
-            {intl.formatMessage({ id: SWARM_STATUS_MESSAGE_IDS[row.status] })}
+            <NetworkIcon className="size-4" />
           </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="min-w-0 truncate text-ui-base font-medium text-foreground">
+                {intl.formatMessage({ id: "conversation.swarm.title" })}
+              </span>
+              <Badge
+                variant="outline"
+                className={cn(
+                  "h-5 gap-1 border-transparent px-1.5 text-ui-xs font-medium",
+                  tone.pill,
+                )}
+                data-testid={`swarm-run-status-${row.swarmRunId}`}
+              >
+                <SwarmStatusIcon status={row.status} className="size-2.5" />
+                {statusLabel}
+              </Badge>
+              <span className="ml-auto shrink-0 whitespace-nowrap text-ui-sm tabular-nums text-foreground-subtle">
+                {headerMeta}
+              </span>
+            </div>
+          </div>
         </header>
-        {row.taskCount !== undefined ? (
-          <p className="mt-1 text-ui-sm text-foreground-subtle">
-            {intl.formatMessage({ id: "conversation.swarm.taskCount" }, { count: row.taskCount })}
+        {row.childSessionIds?.length ? (
+          <ul
+            className="mt-2.5 grid gap-2 sm:grid-cols-2"
+            aria-label={intl.formatMessage({ id: "conversation.swarm.agents" })}
+          >
+            {row.childSessionIds.map((childSessionId, index) => {
+              const role = row.childAgentTypes?.[childSessionId];
+              const title =
+                role ??
+                intl.formatMessage(
+                  { id: "conversation.swarm.childTitle" },
+                  { index: String(index + 1) },
+                );
+              if (!parentSessionId || !openChildSession) {
+                return (
+                  <SwarmChildPreview
+                    key={childSessionId}
+                    childSessionId={childSessionId}
+                    title={title}
+                    status={row.status}
+                    context={context}
+                  />
+                );
+              }
+              return (
+                <li key={childSessionId} className="min-w-0">
+                  <button
+                    type="button"
+                    className="group relative flex w-full min-w-0 cursor-pointer items-center gap-2.5 overflow-hidden rounded-lg border border-border bg-surface py-2 pl-3 pr-2 text-left transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-input-border-focused"
+                    aria-label={intl.formatMessage(
+                      { id: "conversation.swarm.openChild" },
+                      { title },
+                    )}
+                    data-testid={testId(TID_V4_SUBAGENT_OPEN_SIDE_PANE, childSessionId)}
+                    onClick={() =>
+                      openChildSession({
+                        rootSessionId: context.rootSessionId ?? parentSessionId,
+                        parentSessionId,
+                        childSessionId,
+                        subagentType: role ?? "swarm-task",
+                        title,
+                      })
+                    }
+                  >
+                    <span
+                      aria-hidden
+                      className={cn("absolute inset-y-2 left-0 w-0.5 rounded-full", tone.rail)}
+                    />
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "flex size-7 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-ui-sm font-semibold",
+                        tone.accent,
+                      )}
+                    >
+                      {swarmInitial(title) ?? <NetworkIcon className="size-3.5" />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-ui-base font-medium text-foreground">
+                        {title}
+                      </span>
+                      <span className="mt-0.5 block truncate text-ui-sm text-foreground-subtlest">
+                        {intl.formatMessage(
+                          { id: "conversation.swarm.agentOrdinal" },
+                          { index: String(index + 1) },
+                        )}
+                      </span>
+                    </span>
+                    <ChevronRightIcon
+                      aria-hidden
+                      className="size-4 shrink-0 text-foreground-subtlest transition-transform motion-reduce:transition-none group-hover:translate-x-0.5"
+                    />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+        {row.summary ? (
+          <p className="mt-2.5 line-clamp-2 break-words text-ui-sm text-foreground-subtle">
+            {row.summary}
           </p>
         ) : null}
         {row.status === "completed" || row.status === "failed" || row.status === "cancelled" ? (
           <p
-            className="mt-1 text-ui-sm text-foreground-subtle"
+            className="mt-1.5 text-ui-sm text-foreground-subtlest"
             data-testid={`swarm-run-acceptance-${row.swarmRunId}`}
           >
             {intl.formatMessage({
@@ -60,54 +247,21 @@ export const SwarmRunRowView = memo(function SwarmRunRowView({
             })}
           </p>
         ) : null}
-        {row.childSessionIds?.length ? (
-          <ul
-            className="mt-1 flex flex-wrap gap-1 text-ui-sm"
-            aria-label={intl.formatMessage({ id: "conversation.swarm.children" })}
-          >
-            {row.childSessionIds.map((childSessionId, index) => {
-              const role = row.childAgentTypes?.[childSessionId];
-              const title =
-                role ??
-                intl.formatMessage({ id: "conversation.swarm.childTitle" }, { index: index + 1 });
-              return (
-                <li key={childSessionId}>
-                  {parentSessionId && openChildSession ? (
-                    <button
-                      type="button"
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-foreground-subtle hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
-                      aria-label={intl.formatMessage(
-                        { id: "conversation.swarm.openChild" },
-                        { title },
-                      )}
-                      data-testid={testId(TID_V4_SUBAGENT_OPEN_SIDE_PANE, childSessionId)}
-                      onClick={() =>
-                        openChildSession({
-                          rootSessionId: context.rootSessionId ?? parentSessionId,
-                          parentSessionId,
-                          childSessionId,
-                          subagentType: role ?? "swarm-task",
-                          title,
-                        })
-                      }
-                    >
-                      <PanelRightIcon aria-hidden className="size-3.5 shrink-0" />
-                      {title}
-                    </button>
-                  ) : (
-                    <SwarmChildPreview
-                      childSessionId={childSessionId}
-                      title={title}
-                      context={context}
-                    />
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        ) : null}
-        {row.summary ? (
-          <p className="mt-1 whitespace-pre-wrap break-words text-ui-sm">{row.summary}</p>
+        {openDirectoryForRow ? (
+          <footer className="mt-2.5 border-t border-border pt-1.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="-ml-1 h-7 gap-1.5 rounded-lg px-2 text-ui-sm font-normal text-foreground-subtle hover:text-foreground"
+              aria-label={intl.formatMessage({ id: "conversation.swarm.openDirectoryAction" })}
+              data-testid={`swarm-run-open-directory-${row.swarmRunId}`}
+              onClick={openDirectoryForRow}
+            >
+              <PanelRightIcon className="size-3.5" />
+              {intl.formatMessage({ id: "conversation.swarm.openDirectory" })}
+            </Button>
+          </footer>
         ) : null}
       </section>
     </RowShell>
@@ -117,34 +271,60 @@ export const SwarmRunRowView = memo(function SwarmRunRowView({
 function SwarmChildPreview({
   childSessionId,
   title,
+  status,
   context,
 }: {
   childSessionId: string;
   title: string;
+  status: SwarmRunRow["status"];
   context: ConversationRowRenderContext;
 }) {
   const { intl } = useZCodeIntl();
-  const [collapsed, setCollapsed] = useState(false);
+  // 无侧板宿主（手机/紧凑模式）只保留内联预览；默认收起，避免为每个子会话立刻建订阅。
+  const [collapsed, setCollapsed] = useState(true);
   const outputId = useId();
+  const tone = SWARM_STATUS_TONE[status];
   return (
-    <div>
-      <p className="font-medium">{title}</p>
-      <button
-        type="button"
-        className="cursor-pointer text-ui-sm text-foreground-subtle hover:text-foreground"
-        aria-expanded={!collapsed}
-        aria-controls={outputId}
-        data-testid={`swarm-child-output-toggle-${childSessionId}`}
-        onClick={() => setCollapsed((current) => !current)}
-      >
-        {intl.formatMessage({ id: "chat.toolCall.agent.output" })}
-      </button>
-      {!collapsed ? (
-        <div id={outputId} className="mt-2 rounded-lg border border-border p-2">
-          <SubagentDrilldown childSessionId={childSessionId} context={context} />
-        </div>
-      ) : null}
-    </div>
+    <li className="min-w-0">
+      <div className="overflow-hidden rounded-lg border border-border bg-surface">
+        <button
+          type="button"
+          className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 px-2.5 py-2 text-left transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-input-border-focused"
+          aria-expanded={!collapsed}
+          aria-controls={outputId}
+          data-testid={`swarm-child-output-toggle-${childSessionId}`}
+          onClick={() => setCollapsed((current) => !current)}
+        >
+          <span
+            aria-hidden
+            className={cn(
+              "flex size-7 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-ui-sm font-semibold",
+              tone.accent,
+            )}
+          >
+            {swarmInitial(title) ?? <NetworkIcon className="size-3.5" />}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-ui-base font-medium text-foreground">{title}</span>
+            <span className="block truncate text-ui-sm text-foreground-subtle">
+              {intl.formatMessage({ id: "chat.toolCall.agent.output" })}
+            </span>
+          </span>
+          <ChevronDownIcon
+            aria-hidden
+            className={cn(
+              "size-4 shrink-0 text-foreground-subtlest transition-transform",
+              !collapsed && "rotate-180",
+            )}
+          />
+        </button>
+        {!collapsed ? (
+          <div id={outputId} className="border-t border-border bg-background px-2 py-2">
+            <SubagentDrilldown childSessionId={childSessionId} context={context} />
+          </div>
+        ) : null}
+      </div>
+    </li>
   );
 }
 

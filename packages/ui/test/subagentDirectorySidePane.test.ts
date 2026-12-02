@@ -1,6 +1,7 @@
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import type { ConversationSnapshot } from "@zcode/shared/zcode-protocol-v4";
 import type { SubagentDirectorySidePaneTab } from "@/lib/workspaceSidePane.js";
 
 vi.mock("@/components/ui/button.js", () => ({
@@ -86,7 +87,7 @@ const tab: SubagentDirectorySidePaneTab = {
 };
 
 describe("SubagentDirectorySidePane", () => {
-  it("renders unpaged running and paged ended sections with status and summary", async () => {
+  it("renders running cards and grouped ended rows with status, summary, and acceptance", async () => {
     const { SubagentDirectorySidePane } = await import("@/app-shell/SubagentDirectorySidePane.js");
     const html = renderToStaticMarkup(
       createElement(SubagentDirectorySidePane, {
@@ -95,10 +96,14 @@ describe("SubagentDirectorySidePane", () => {
       }),
     );
 
+    expect(html).toContain("subagentDirectory.title");
+    expect(html).toContain("subagentDirectory.subtitle:1/21");
     expect(html).toContain("subagentDirectory.running · 1");
-    expect(html).toContain("subagentDirectory.ended · 21");
     expect(html).toContain("Inspect source tree");
+    expect(html).toContain("Explore");
     expect(html).toContain("subagentDirectory.status.blocked");
+    expect(html).toContain('data-subagent-directory-child-id="child-running"');
+    expect(html).toContain("subagentDirectory.ended · 21");
     expect(html).toContain("Provider request failed");
     expect(html).toContain("subagentDirectory.status.failed");
     expect(html).toContain("subagentDirectory.hostAcceptance.unknown:1/2");
@@ -125,5 +130,66 @@ describe("SubagentDirectorySidePane", () => {
       subagentType: "Explore",
       title: "Inspect source tree",
     });
+  });
+});
+
+describe("resolveLiveAgentsDirectoryKey", () => {
+  const baseSnapshot = (overrides: Record<string, unknown>): ConversationSnapshot =>
+    ({
+      sessionId: "session-1",
+      control: { phase: "running", activeWorks: [] },
+      rows: { window: [], totalCount: 0, firstRowId: 0 },
+      subagents: { revision: 1, childSessionIds: [], running: [], endedTotal: 0 },
+      ...overrides,
+    }) as unknown as ConversationSnapshot;
+
+  const options = {
+    compactForRemoteControl: false,
+    focused: true,
+    hasDirectoryOpener: true,
+    isMobileTextInputViewport: false,
+    readOnly: false,
+    runtimeReady: true,
+    selectionSideChat: false,
+    sessionId: "session-1",
+    status: "live" as const,
+  };
+
+  it("opens for a directly launched running subagent without a swarm row", async () => {
+    const { resolveLiveAgentsDirectoryKey } =
+      await import("@/v4/session-pane/useSessionPaneSideTabs.js");
+    const snapshot = baseSnapshot({
+      subagents: {
+        revision: 2,
+        childSessionIds: ["child-a"],
+        running: [
+          { childSessionId: "child-a", subagentType: "Explore", title: "A", status: "running" },
+        ],
+        endedTotal: 0,
+      },
+    });
+    expect(resolveLiveAgentsDirectoryKey({ ...options, snapshot })).toBe("subagents:child-a");
+  });
+
+  it("prefers the running swarm row key and respects the existing guards", async () => {
+    const { resolveLiveAgentsDirectoryKey } =
+      await import("@/v4/session-pane/useSessionPaneSideTabs.js");
+    const swarmRow = {
+      rowId: 1,
+      turnId: "turn-1",
+      createdAt: 1,
+      createdAtSeq: 1,
+      kind: "swarmRun" as const,
+      swarmRunId: "swarm-9",
+      status: "running" as const,
+      childSessionIds: ["child-a"],
+    };
+    const snapshot = baseSnapshot({ rows: { window: [swarmRow] } });
+    expect(resolveLiveAgentsDirectoryKey({ ...options, snapshot })).toBe("swarm:swarm-9");
+    expect(resolveLiveAgentsDirectoryKey({ ...options, snapshot, readOnly: true })).toBeUndefined();
+    expect(
+      resolveLiveAgentsDirectoryKey({ ...options, snapshot, compactForRemoteControl: true }),
+    ).toBeUndefined();
+    expect(resolveLiveAgentsDirectoryKey({ ...options, snapshot, focused: false })).toBeUndefined();
   });
 });

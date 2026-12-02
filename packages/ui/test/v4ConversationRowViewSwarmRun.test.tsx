@@ -37,7 +37,7 @@ function renderSwarm(row: SwarmRunRow, locale: "en-US" | "zh-CN" = "en-US"): str
 describe("ConversationRowView swarm row", () => {
   afterEach(() => cleanup());
 
-  it("renders stable run identity, localized lifecycle status, task count, and summary", () => {
+  it("renders run identity, lifecycle status, task metadata, and a muted summary caption", () => {
     const row: SwarmRunRow = {
       rowId: 4,
       turnId: "turn-1",
@@ -56,8 +56,9 @@ describe("ConversationRowView swarm row", () => {
     expect(html).toContain('data-status="running"');
     expect(html).toContain("Agent swarm");
     expect(html).toContain("Running");
-    expect(html).toContain("Tasks: 2");
+    expect(html).toContain("2 tasks");
     expect(html).toContain("Two independent tasks are running.");
+    expect(html).toContain("line-clamp-2");
   });
 
   it("shows unknown acceptance for legacy terminal rows and localizes status in Chinese", () => {
@@ -91,7 +92,7 @@ describe("ConversationRowView swarm row", () => {
     expect(renderSwarm(row)).toContain("Declared checks passed; semantic goal is unverified");
   });
 
-  it("shows actual roles and opens a real child without mounting inline previews", () => {
+  it("renders agent tiles with roles and opens a real child without mounting inline previews", () => {
     const onOpenSubagentSession = vi.fn();
     const acquire = vi.fn(() => ({ store: null, release: vi.fn() }));
     const childSessionIds = ["child-session-1", "child-session-2"];
@@ -134,10 +135,10 @@ describe("ConversationRowView swarm row", () => {
       ),
     );
 
-    const children = screen.getByLabelText("Child sessions");
-    expect(children.textContent).toContain("researcher");
-    expect(children.textContent).toContain("implementer");
-    expect(children.textContent).not.toContain("child-session-");
+    const agents = screen.getByLabelText("Swarm agents");
+    expect(agents.textContent).toContain("researcher");
+    expect(agents.textContent).toContain("implementer");
+    expect(agents.textContent).not.toContain("child-session-");
     expect(screen.queryByTestId("swarm-child-output-toggle-child-session-2")).toBeNull();
     expect(acquire).not.toHaveBeenCalled();
     const childButton = screen.getByTestId(
@@ -152,6 +153,43 @@ describe("ConversationRowView swarm row", () => {
       childSessionId: "child-session-2",
       subagentType: "implementer",
       title: "implementer",
+    });
+  });
+
+  it("opens the agent directory from the card footer", () => {
+    const onOpenSubagentSession = vi.fn();
+    const onOpenSubagentDirectory = vi.fn();
+    const row: SwarmRunRow = {
+      rowId: 11,
+      turnId: "turn-1",
+      createdAt: 1_800_000_000_000,
+      createdAtSeq: 11,
+      kind: "swarmRun",
+      swarmRunId: "swarm-directory",
+      status: "running",
+      childSessionIds: ["child-directory"],
+      childAgentTypes: { "child-directory": "researcher" },
+    };
+    render(
+      createElement(
+        ZCodeIntlProvider,
+        { initialLocale: "en-US" },
+        createElement(ConversationRowView, {
+          context: {
+            ...context,
+            rootSessionId: "root-session-1",
+            onOpenSubagentSession,
+            onOpenSubagentDirectory,
+          },
+          row,
+        }),
+      ),
+    );
+
+    fireEvent.click(screen.getByTestId("swarm-run-open-directory-swarm-directory"));
+    expect(onOpenSubagentDirectory).toHaveBeenCalledWith({
+      parentSessionId: "session-1",
+      rootSessionId: "root-session-1",
     });
   });
 
@@ -188,7 +226,7 @@ describe("ConversationRowView swarm row", () => {
     });
   });
 
-  it("keeps live previews collapsible when a host has no side pane", async () => {
+  it("keeps live previews collapsed until a host without a side pane expands them", async () => {
     const row: SwarmRunRow = {
       rowId: 9,
       turnId: "turn-1",
@@ -220,15 +258,15 @@ describe("ConversationRowView swarm row", () => {
       ),
     );
 
+    expect(screen.queryByTestId(testId(TID_V4_SUBAGENT_DRILLDOWN, "child-live-1"))).toBeNull();
+    expect(screen.queryByTestId("swarm-child-role-child-live-1")).toBeNull();
+    expect(acquire).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("swarm-child-output-toggle-child-live-1"));
     expect(
       await screen.findByTestId(testId(TID_V4_SUBAGENT_DRILLDOWN, "child-live-1")),
     ).toBeTruthy();
-    expect(screen.getByTestId(testId(TID_V4_SUBAGENT_DRILLDOWN, "child-live-2"))).toBeTruthy();
-    expect(screen.queryByTestId("swarm-child-role-child-live-1")).toBeNull();
-    expect(acquire.mock.calls.map(([sessionId]) => sessionId)).toEqual([
-      "child-live-1",
-      "child-live-2",
-    ]);
+    expect(acquire.mock.calls.map(([sessionId]) => sessionId)).toEqual(["child-live-1"]);
 
     fireEvent.click(screen.getByTestId("swarm-child-output-toggle-child-live-1"));
     expect(screen.queryByTestId(testId(TID_V4_SUBAGENT_DRILLDOWN, "child-live-1"))).toBeNull();
@@ -236,10 +274,9 @@ describe("ConversationRowView swarm row", () => {
       screen.getByTestId("swarm-child-output-toggle-child-live-1").getAttribute("aria-expanded"),
     ).toBe("false");
     expect(release).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId(testId(TID_V4_SUBAGENT_DRILLDOWN, "child-live-2"))).toBeTruthy();
   });
 
-  it("keeps the live preview to the latest three assistant rows", async () => {
+  it("keeps the expanded live preview to the latest three assistant rows", async () => {
     const row: SwarmRunRow = {
       rowId: 10,
       turnId: "turn-1",
@@ -302,6 +339,7 @@ describe("ConversationRowView swarm row", () => {
       ),
     );
 
+    fireEvent.click(screen.getByTestId("swarm-child-output-toggle-child-bounded"));
     const preview = await screen.findByTestId(testId(TID_V4_SUBAGENT_DRILLDOWN, "child-bounded"));
     expect(preview.getAttribute("data-row-count")).toBe("5");
     expect(preview.getAttribute("data-visible-row-count")).toBe("3");

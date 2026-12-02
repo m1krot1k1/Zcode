@@ -42,6 +42,7 @@ export function buildWorkspaceSidePanePanel(
     handleOpenNewSidePaneTab,
     handleOpenPluginMarket,
     handleOpenSubagentSession,
+    handleOpenSubagentDirectory,
     handleOpenTerminalTab,
     handleOpenWhiteboard,
     handleOpenWorkflowActorSession,
@@ -197,6 +198,7 @@ export function buildWorkspaceSidePanePanel(
       onOpenFileLink={handleOpenMarkdownFileLink}
       onOpenBackgroundBash={handleOpenBackgroundBash}
       onOpenSubagentSession={handleOpenSubagentSession}
+      onOpenSubagentDirectory={handleOpenSubagentDirectory}
       onOpenWorkflowActorSession={handleOpenWorkflowActorSession}
       onOpenWorkflowWorkspace={handleOpenWorkflowWorkspace}
       onOpenWorkflowArtifact={handleOpenWorkflowArtifact}
