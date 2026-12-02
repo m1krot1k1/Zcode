@@ -101,6 +101,11 @@ partial не превращает ограниченный результат в
 неполный контракт виден в machine-readable WorkResult. Валидный блок или явный status
 сохраняют вычисленный статус (`completed`). Worker-роли проверку не получают.
 
+Дополнительно routing-контракт `start`/`orchestrator` запрещает после
+`agent_subagent_empty_report`/`budget_exhausted` запускать новую широкую волну: родитель
+читает artifact/output, сужает задачу до конкретного провала и делает не более одного
+узкого retry либо возвращает `blocked` с evidence.
+
 ## Состояние и порядок событий
 
 - Единственный владелец terminal-перехода — `RuntimeTaskRegistry` через
