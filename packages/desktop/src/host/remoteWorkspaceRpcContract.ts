@@ -41,6 +41,7 @@ export const REMOTE_WORKSPACE_RPC_CHANNELS = [
   "settingsSyncService",
   "promptAttachmentTransferService",
   "proactiveSuggestionService",
+  "promptEnhancerService",
 ] as const satisfies readonly (keyof IServiceAccessor)[];
 
 /**

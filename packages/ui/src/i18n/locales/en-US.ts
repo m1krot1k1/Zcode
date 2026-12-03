@@ -1736,6 +1736,8 @@ const enUS: Record<string, string> = {
   "subagentDirectory.empty": "Agents launched by the swarm appear here with live progress.",
   "subagentDirectory.subtitle": "Agents · {running} running · {completed} completed",
   "subagentDirectory.loading": "Loading agents…",
+  "subagentDirectory.usage": "in {input} · out {output} · cache {cache}",
+  "subagentDirectory.usage.subtree": "with descendants: in {input} · out {output} · cache {cache}",
   "subagentDirectory.showMore": "Show 20 more",
   "subagentDirectory.loadFailed": "Unable to load subagents.",
   "subagentDirectory.status.running": "Running",

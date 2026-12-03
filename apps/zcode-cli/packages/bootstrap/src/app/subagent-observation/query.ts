@@ -74,6 +74,10 @@ function nonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
 
+function nonNegativeNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
 function stringField(source: Record<string, unknown>, ...keys: string[]): string | undefined {
   for (const key of keys) {
     const value = nonEmptyString(source[key]);
@@ -89,6 +93,57 @@ function parseJsonObject(value: string | undefined): Record<string, unknown> | n
   } catch {
     return null;
   }
+}
+
+type SubagentUsage = NonNullable<ZCodeSessionRunningSubagent["usage"]>;
+
+function subagentUsageFromOutput(output: Record<string, unknown> | null): SubagentUsage | undefined {
+  const usage = asRecord(output?.usage);
+  const inputTokens = nonNegativeNumber(usage.inputTokens);
+  const outputTokens = nonNegativeNumber(usage.outputTokens);
+  const cacheReadTokens = nonNegativeNumber(usage.cacheReadTokens);
+  const cacheWriteTokens = nonNegativeNumber(usage.cacheWriteTokens);
+  if (
+    inputTokens === undefined &&
+    outputTokens === undefined &&
+    cacheReadTokens === undefined &&
+    cacheWriteTokens === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    inputTokens: inputTokens ?? 0,
+    outputTokens: outputTokens ?? 0,
+    cacheReadTokens: cacheReadTokens ?? 0,
+    cacheWriteTokens: cacheWriteTokens ?? 0,
+  };
+}
+
+function collectSubagentCapabilities(
+  messages: readonly MessageWithParts[] | undefined,
+): string[] | undefined {
+  const capabilities = new Set<string>();
+  for (const message of messages ?? []) {
+    for (const part of message.parts) {
+      if (part.type !== "tool") continue;
+      const state = asRecord(part.state);
+      const input = asRecord(state.input);
+      if (part.tool === "Skill") {
+        const skill = stringField(input, "skill", "name");
+        if (skill) capabilities.add(`skill:${skill}`);
+      } else if (part.tool === "InstallCapability") {
+        const id = stringField(input, "id", "name", "pluginName");
+        const kind = stringField(input, "kind");
+        if (id) capabilities.add(`${kind ?? "capability"}:${id}`);
+      } else if (part.tool.startsWith("mcp__")) {
+        const server = part.tool.split("__")[1];
+        if (server) capabilities.add(`mcp:${server}`);
+      } else if (/plugin/i.test(part.tool)) {
+        capabilities.add(`plugin:${part.tool}`);
+      }
+    }
+  }
+  return capabilities.size > 0 ? [...capabilities].sort() : undefined;
 }
 
 function agentIdFromLaunchAcknowledgement(value: string | undefined): string | undefined {
@@ -415,8 +470,15 @@ export function projectSessionSubagents(
       childProjection,
       parentProjection: input.parentProjection,
     });
+    const usage = subagentUsageFromOutput(candidate.output);
+    const capabilities = collectSubagentCapabilities(
+      input.childMessagesById.get(candidate.childSessionId),
+    );
     const common = {
       childSessionId: candidate.childSessionId,
+      ...(childSession.parentID && childSession.parentID !== input.parentSession.id
+        ? { parentChildSessionId: childSession.parentID }
+        : {}),
       ...(candidate.agentId ? { agentId: candidate.agentId } : {}),
       toolCallId: candidate.part.callID,
       subagentType: candidate.subagentType,
@@ -424,6 +486,8 @@ export function projectSessionSubagents(
       ...(startedAt(candidate, background) !== undefined
         ? { startedAt: startedAt(candidate, background) }
         : {}),
+      ...(usage ? { usage } : {}),
+      ...(capabilities ? { capabilities } : {}),
     };
     if (liveStatus) {
       running.push({ ...common, status: liveStatus });
@@ -464,7 +528,53 @@ export function projectSessionSubagents(
       (right.endedAt ?? 0) - (left.endedAt ?? 0) ||
       right.childSessionId.localeCompare(left.childSessionId),
   );
+  applySubtreeUsage(running, ended);
   return { revision: input.revision, running, ended };
+}
+
+function applySubtreeUsage(
+  running: ZCodeSessionRunningSubagent[],
+  ended: ZCodeSessionEndedSubagent[],
+): void {
+  const items = [...running, ...ended];
+  const usageById = new Map(
+    items.flatMap((item) => (item.usage ? [[item.childSessionId, item.usage] as const] : [])),
+  );
+  const childrenByParent = new Map<string, string[]>();
+  for (const item of items) {
+    if (!item.parentChildSessionId) continue;
+    const children = childrenByParent.get(item.parentChildSessionId) ?? [];
+    children.push(item.childSessionId);
+    childrenByParent.set(item.parentChildSessionId, children);
+  }
+  const memo = new Map<string, SubagentUsage | undefined>();
+  const sum = (childSessionId: string, seen: Set<string>): SubagentUsage | undefined => {
+    if (memo.has(childSessionId)) return memo.get(childSessionId);
+    if (seen.has(childSessionId)) return undefined;
+    seen.add(childSessionId);
+    let total = usageById.get(childSessionId);
+    let hasDescendantUsage = false;
+    for (const childId of childrenByParent.get(childSessionId) ?? []) {
+      const childUsage = sum(childId, seen);
+      if (!childUsage) continue;
+      hasDescendantUsage = true;
+      total = total
+        ? {
+            inputTokens: total.inputTokens + childUsage.inputTokens,
+            outputTokens: total.outputTokens + childUsage.outputTokens,
+            cacheReadTokens: total.cacheReadTokens + childUsage.cacheReadTokens,
+            cacheWriteTokens: total.cacheWriteTokens + childUsage.cacheWriteTokens,
+          }
+        : childUsage;
+    }
+    const result = hasDescendantUsage ? total : undefined;
+    memo.set(childSessionId, result);
+    return result;
+  };
+  for (const item of items) {
+    const subtreeUsage = sum(item.childSessionId, new Set());
+    if (subtreeUsage) item.subtreeUsage = subtreeUsage;
+  }
 }
 
 /**

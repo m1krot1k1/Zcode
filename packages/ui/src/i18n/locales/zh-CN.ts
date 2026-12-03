@@ -1592,6 +1592,8 @@ const zhCN: Record<string, string> = {
   "subagentDirectory.empty": "群组启动的智能体会在这里显示实时进度。",
   "subagentDirectory.subtitle": "智能体 · {running} 个运行中 · {completed} 个已完成",
   "subagentDirectory.loading": "正在加载智能体…",
+  "subagentDirectory.usage": "输入 {input} · 输出 {output} · 缓存 {cache}",
+  "subagentDirectory.usage.subtree": "含子代理：输入 {input} · 输出 {output} · 缓存 {cache}",
   "subagentDirectory.showMore": "再显示 20 个",
   "subagentDirectory.loadFailed": "无法加载子智能体目录。",
   "subagentDirectory.status.running": "运行中",

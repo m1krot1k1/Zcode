@@ -394,6 +394,7 @@ export type BackgroundWorkSummary = z.infer<typeof backgroundWorkSummarySchema>;
 // ended 详情保持 cursor query；snapshot 只携带目录总数，避免运行中并发数量依赖查询时序。
 export const runningSubagentSummarySchema = z.object({
   childSessionId: z.string(),
+  parentChildSessionId: z.string().optional(),
   agentId: z.string().optional(),
   toolCallId: z.string().optional(),
   subagentType: z.string(),
@@ -401,6 +402,23 @@ export const runningSubagentSummarySchema = z.object({
   summary: z.string().optional(),
   status: z.enum(["running", "waiting", "blocked"]),
   startedAt: timestampSchema.optional(),
+  usage: z
+    .object({
+      inputTokens: z.number().int().nonnegative(),
+      outputTokens: z.number().int().nonnegative(),
+      cacheReadTokens: z.number().int().nonnegative(),
+      cacheWriteTokens: z.number().int().nonnegative(),
+    })
+    .optional(),
+  subtreeUsage: z
+    .object({
+      inputTokens: z.number().int().nonnegative(),
+      outputTokens: z.number().int().nonnegative(),
+      cacheReadTokens: z.number().int().nonnegative(),
+      cacheWriteTokens: z.number().int().nonnegative(),
+    })
+    .optional(),
+  capabilities: z.array(z.string()).optional(),
 });
 export type RunningSubagentSummary = z.infer<typeof runningSubagentSummarySchema>;
 

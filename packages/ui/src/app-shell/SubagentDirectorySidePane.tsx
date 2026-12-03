@@ -126,6 +126,59 @@ function groupEndedSubagents(
   return [...known, ...unknown];
 }
 
+interface DirectoryTreeMeta {
+  depth: number;
+  order: number;
+  parentTitle?: string;
+}
+
+function buildDirectoryTreeMeta(items: readonly DirectoryItem[]): Map<string, DirectoryTreeMeta> {
+  const byId = new Map(items.map((item) => [item.childSessionId, item]));
+  const childrenByParent = new Map<string | undefined, DirectoryItem[]>();
+  for (const item of items) {
+    const parentId =
+      item.parentChildSessionId && byId.has(item.parentChildSessionId)
+        ? item.parentChildSessionId
+        : undefined;
+    const children = childrenByParent.get(parentId) ?? [];
+    children.push(item);
+    childrenByParent.set(parentId, children);
+  }
+  const meta = new Map<string, DirectoryTreeMeta>();
+  let order = 0;
+  const visit = (parentId: string | undefined, depth: number, parentTitle?: string) => {
+    const children = [...(childrenByParent.get(parentId) ?? [])].sort(
+      (left, right) =>
+        (left.startedAt ?? 0) - (right.startedAt ?? 0) ||
+        left.childSessionId.localeCompare(right.childSessionId),
+    );
+    for (const child of children) {
+      if (meta.has(child.childSessionId)) continue;
+      meta.set(child.childSessionId, {
+        depth,
+        order: order++,
+        ...(parentTitle ? { parentTitle } : {}),
+      });
+      visit(child.childSessionId, depth + 1, child.title);
+    }
+  };
+  visit(undefined, 0);
+  // Осиротевшие элементы (родитель вне текущей страницы) не должны исчезнуть.
+  for (const item of items) {
+    if (meta.has(item.childSessionId)) continue;
+    meta.set(item.childSessionId, { depth: 0, order: order++ });
+    visit(item.childSessionId, 1, item.title);
+  }
+  return meta;
+}
+
+function formatTokenCount(locale: string, value: number): string {
+  return new Intl.NumberFormat(locale, {
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }).format(value);
+}
+
 function DirectoryEmptyBlock({ icon, text }: { icon: ReactNode; text: string }) {
   return (
     <div className="flex items-start gap-2.5 rounded-xl border border-border bg-surface px-3 py-3">
@@ -153,18 +206,27 @@ const DirectoryRow = memo(function DirectoryRow({
   item,
   onOpen,
   variant,
+  depth,
+  parentTitle,
 }: {
   item: DirectoryItem;
   onOpen: (item: DirectoryItem) => void;
   variant: "running" | "ended";
+  depth: number;
+  parentTitle?: string;
 }) {
-  const { intl } = useZCodeIntl();
+  const { intl, locale } = useZCodeIntl();
   const timestamp = "endedAt" in item ? item.endedAt : item.startedAt;
   const tone = STATUS_TONE[item.status];
   const initial = agentInitial(item.title);
   const acceptance = variant === "ended" ? readAcceptance(item) : undefined;
+  const usage = item.subtreeUsage ?? item.usage;
+  const usageIsSubtree = Boolean(item.subtreeUsage);
   return (
-    <li className="min-w-0">
+    <li className="relative min-w-0" style={{ paddingLeft: depth * 16 }}>
+      {depth > 0 ? (
+        <span aria-hidden className="absolute bottom-2 left-2 top-2 w-px bg-border" />
+      ) : null}
       <button
         type="button"
         data-subagent-directory-child-id={item.childSessionId}
@@ -214,6 +276,44 @@ const DirectoryRow = memo(function DirectoryRow({
           {item.summary ? (
             <span className="mt-1 line-clamp-2 break-words text-ui-sm text-foreground-subtle">
               {item.summary}
+            </span>
+          ) : null}
+          {parentTitle ? (
+            <span className="mt-0.5 block truncate text-ui-xs text-foreground-subtlest">
+              ↳ {parentTitle}
+            </span>
+          ) : null}
+          {usage ? (
+            <span className="mt-0.5 block truncate text-ui-xs tabular-nums text-foreground-subtle">
+              {intl.formatMessage(
+                {
+                  id: usageIsSubtree
+                    ? "subagentDirectory.usage.subtree"
+                    : "subagentDirectory.usage",
+                },
+                {
+                  input: formatTokenCount(locale, usage.inputTokens),
+                  output: formatTokenCount(locale, usage.outputTokens),
+                  cache: formatTokenCount(locale, usage.cacheReadTokens),
+                },
+              )}
+            </span>
+          ) : null}
+          {item.capabilities && item.capabilities.length > 0 ? (
+            <span className="mt-1 flex flex-wrap gap-1">
+              {item.capabilities.slice(0, 4).map((capability) => (
+                <span
+                  key={capability}
+                  className="max-w-full truncate rounded-md border border-border bg-card px-1.5 py-0.5 text-ui-xs text-foreground-subtle"
+                >
+                  {capability}
+                </span>
+              ))}
+              {item.capabilities.length > 4 ? (
+                <span className="rounded-md border border-border bg-card px-1.5 py-0.5 text-ui-xs text-foreground-subtlest">
+                  +{item.capabilities.length - 4}
+                </span>
+              ) : null}
             </span>
           ) : null}
           {acceptance ? (
@@ -290,6 +390,19 @@ const SubagentDirectoryContents = memo(function SubagentDirectoryContents({
     () => groupEndedSubagents(directory.ended.items),
     [directory.ended.items],
   );
+  const treeMeta = useMemo(
+    () => buildDirectoryTreeMeta([...running, ...directory.ended.items]),
+    [directory.ended.items, running],
+  );
+  const runningSorted = useMemo(
+    () =>
+      [...running].sort(
+        (left, right) =>
+          (treeMeta.get(left.childSessionId)?.order ?? 0) -
+          (treeMeta.get(right.childSessionId)?.order ?? 0),
+      ),
+    [running, treeMeta],
+  );
   const handleOpen = (item: DirectoryItem) => {
     onOpenSubagentSession(buildSubagentDirectoryOpenRequest(tab, item));
   };
@@ -362,12 +475,14 @@ const SubagentDirectoryContents = memo(function SubagentDirectoryContents({
               </h3>
               {running.length > 0 ? (
                 <ul className="space-y-2">
-                  {running.map((item) => (
+                  {runningSorted.map((item) => (
                     <DirectoryRow
                       key={item.childSessionId}
                       item={item}
                       onOpen={handleOpen}
                       variant="running"
+                      depth={treeMeta.get(item.childSessionId)?.depth ?? 0}
+                      parentTitle={treeMeta.get(item.childSessionId)?.parentTitle}
                     />
                   ))}
                 </ul>
@@ -407,14 +522,22 @@ const SubagentDirectoryContents = memo(function SubagentDirectoryContents({
                       </span>
                     </div>
                     <ul className="space-y-1.5">
-                      {group.items.map((item) => (
-                        <DirectoryRow
-                          key={item.childSessionId}
-                          item={item}
-                          onOpen={handleOpen}
-                          variant="ended"
-                        />
-                      ))}
+                      {[...group.items]
+                        .sort(
+                          (left, right) =>
+                            (treeMeta.get(left.childSessionId)?.order ?? 0) -
+                            (treeMeta.get(right.childSessionId)?.order ?? 0),
+                        )
+                        .map((item) => (
+                          <DirectoryRow
+                            key={item.childSessionId}
+                            item={item}
+                            onOpen={handleOpen}
+                            variant="ended"
+                            depth={treeMeta.get(item.childSessionId)?.depth ?? 0}
+                            parentTitle={treeMeta.get(item.childSessionId)?.parentTitle}
+                          />
+                        ))}
                     </ul>
                   </div>
                 ))

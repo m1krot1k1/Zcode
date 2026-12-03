@@ -7131,6 +7131,8 @@
   "subagentDirectory.empty": "Агенты, запущенные роем, появятся здесь с живым прогрессом.",
   "subagentDirectory.subtitle": "Агенты · {running} в работе · {completed} завершено",
   "subagentDirectory.loading": "Загружаем агентов…",
+  "subagentDirectory.usage": "вход {input} · выход {output} · кэш {cache}",
+  "subagentDirectory.usage.subtree": "с детьми: вход {input} · выход {output} · кэш {cache}",
   "subagentDirectory.showMore": "Показать ещё 20",
   "subagentDirectory.loadFailed": "Не удалось загрузить список субагентов.",
   "subagentDirectory.status.running": "Выполняется",

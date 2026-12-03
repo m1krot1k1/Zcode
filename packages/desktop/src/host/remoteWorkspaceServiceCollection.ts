@@ -43,6 +43,7 @@ import {
   IRemoteProjectService,
   IPromptAttachmentTransferService,
   IProactiveSuggestionService,
+  IPromptEnhancerService,
   ICodeIntelligenceService,
   type ServiceDescriptor,
   type IServiceAccessor,
@@ -105,6 +106,7 @@ export const REMOTE_WORKSPACE_RPC_REGISTRATIONS = [
   ["settingsSyncService", ISettingsSyncService],
   ["promptAttachmentTransferService", IPromptAttachmentTransferService],
   ["proactiveSuggestionService", IProactiveSuggestionService],
+  ["promptEnhancerService", IPromptEnhancerService],
 ] as const satisfies readonly [keyof IServiceAccessor, ServiceDescriptor<unknown>][];
 
 const conversationShareLog = createServiceLogger("conversation-share");
@@ -262,7 +264,10 @@ export function createServerRemoteWorkspaceServiceCollection(params: {
     )
     // Проактивная подсказка идёт тем же каналом, что ghost-autocomplete: если Source уже
     // регистрирует сервис, Host только форвардит канал, не создавая второй модели-пайплайн.
-    .register(IProactiveSuggestionService, params.connectionServices.proactiveSuggestionService);
+    .register(IProactiveSuggestionService, params.connectionServices.proactiveSuggestionService)
+    // Prompt enhancer живёт на Host с моделью/провайдером: для Source Server это
+    // удалённый Host, а не локальный renderer.
+    .register(IPromptEnhancerService, params.connectionServices.promptEnhancerService);
   // 修复原因: Source Server 声明 `capabilities.codeIntelligence` 时握手已创建代理，
   // 但远程 workspace 集合只转发必选合同通道，renderer 永远拿不到索引，UI 显示
   // "host does not provide the local code index"。能力是可选的: 旧 Server 没有代理时

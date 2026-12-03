@@ -23,9 +23,20 @@ export const zcodeSessionListResultSchema = z
   })
   .strict();
 
+const zcodeSessionSubagentUsageSchema = z
+  .object({
+    inputTokens: z.number().int().nonnegative(),
+    outputTokens: z.number().int().nonnegative(),
+    cacheReadTokens: z.number().int().nonnegative(),
+    cacheWriteTokens: z.number().int().nonnegative(),
+  })
+  .strict();
+
 const zcodeSessionSubagentBaseSchema = z
   .object({
     childSessionId: nonEmptyString,
+    /** Родительский child session для вложенного агента; отсутствует у прямого ребёнка. */
+    parentChildSessionId: nonEmptyString.optional(),
     agentId: nonEmptyString.optional(),
     toolCallId: nonEmptyString.optional(),
     subagentType: nonEmptyString,
@@ -33,6 +44,12 @@ const zcodeSessionSubagentBaseSchema = z
     summary: z.string().optional(),
     startedAt: z.number().int().nonnegative().optional(),
     endedAt: z.number().int().nonnegative().optional(),
+    /** Собственное потребление агента (input/output/cache). */
+    usage: zcodeSessionSubagentUsageSchema.optional(),
+    /** Собственное + все потомки: для родительской ветки оркестрации. */
+    subtreeUsage: zcodeSessionSubagentUsageSchema.optional(),
+    /** Установленные/подключённые/использованные возможности: skill:/mcp:/plugin:. */
+    capabilities: z.array(nonEmptyString).optional(),
   })
   .strict();
 
