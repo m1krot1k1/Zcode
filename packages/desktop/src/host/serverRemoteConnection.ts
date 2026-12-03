@@ -13,6 +13,7 @@ import type { IServiceAccessor } from "@zcode/services";
 import {
   ZCODE_RPC_HOST_CAPABILITY_HEADER,
   TOPIC_RESOURCE_RELAY_CHANNEL,
+  BROWSER_CONTROL_RELAY_CHANNEL,
   serverRemoteHostCapabilitySchema,
   serverRemoteInfoSchema,
   type ServerConnectOptions,
@@ -42,6 +43,7 @@ interface ServerRemoteConnectionOptions {
   signal?: AbortSignal;
   commitMembership?(sourceServerId: string): Promise<void>;
   topicResourceChannel?: IServerChannel;
+  browserControlChannel?: IServerChannel;
   fetchImpl?: typeof fetch;
   onClose?: (event: { code: number; reason: string }) => void;
   /** Включается только если Server объявил capability codeIntelligence. */
@@ -50,6 +52,7 @@ interface ServerRemoteConnectionOptions {
 
 export interface ServerRemoteDuplexConnectionOptions {
   topicResourceChannel?: IServerChannel;
+  browserControlChannel?: IServerChannel;
   ingressToken: string;
   createConnection: ServerRemoteDuplexFactory;
   onClose?: (event: { code: number; reason: string }) => void;
@@ -186,15 +189,19 @@ function createNodeWebSocketServiceConnection(
   socket: WebSocket,
   onClose?: ServerRemoteConnectionOptions["onClose"],
   topicResourceChannel?: IServerChannel,
+  browserControlChannel?: IServerChannel,
   codeIntelligenceService?: boolean,
 ): { services: IServiceAccessor; dispose(): void } {
   const protocol = new SocketProtocol(wrapNodeWebSocket(socket, onClose));
   const client = new ChannelClient(protocol);
-  const reverseServer = topicResourceChannel
-    ? new ChannelServer(protocol, "desktop-resource")
-    : undefined;
+  const reverseServer =
+    topicResourceChannel || browserControlChannel
+      ? new ChannelServer(protocol, "desktop-resource")
+      : undefined;
   if (reverseServer && topicResourceChannel)
     reverseServer.registerChannel(TOPIC_RESOURCE_RELAY_CHANNEL, topicResourceChannel);
+  if (reverseServer && browserControlChannel)
+    reverseServer.registerChannel(BROWSER_CONTROL_RELAY_CHANNEL, browserControlChannel);
   const dispose = () => {
     // Bug 根因：仅关闭 socket 会让未完成的 RPC 永久 pending，旧 Provisioning 请求
     // 因而占住 Environment lane，新连接始终无法发布 attachment。由物理连接统一
@@ -317,6 +324,7 @@ function connectNodeWebSocket(
           socket,
           options.onClose,
           options.topicResourceChannel,
+          options.browserControlChannel,
           options.codeIntelligenceService,
         ),
       });
@@ -424,6 +432,7 @@ export async function connectServerRemoteOverDuplex(
           webSocket,
           options.onClose,
           options.topicResourceChannel,
+          options.browserControlChannel,
           serverInfo.data.capabilities.codeIntelligence === true,
         );
       },

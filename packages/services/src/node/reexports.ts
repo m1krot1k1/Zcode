@@ -17,6 +17,7 @@ export {
   type TopicResourcePeers,
 } from "../zcode-agent/topicResourcePeers.js";
 export { createTopicResourceRelayChannel } from "../zcode-agent/topicResourceRelayChannel.js";
+export { createRemoteBrowserControlExecutor } from "./remoteBrowserControl.js";
 
 export { createFileService } from "../file/fileService.js";
 export {

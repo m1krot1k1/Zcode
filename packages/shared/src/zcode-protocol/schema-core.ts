@@ -303,6 +303,9 @@ export const TOPIC_RESOURCE_RELAY_CHUNK_BYTES = 384 * 1024;
 
 export const TOPIC_RESOURCE_RELAY_CHANNEL = "host-topic-resource";
 
+/** Desktop Window Host → remote Host: browser-use команды для вкладок встроенного браузера. */
+export const BROWSER_CONTROL_RELAY_CHANNEL = "host-browser-control";
+
 export const zcodeTopicResourceRelayRequestSchema = zcodeTopicResourceReadParamsSchema
   .extend({
     workspacePath: z.string().min(1).max(4096),

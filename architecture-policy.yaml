@@ -2672,6 +2672,9 @@ exceptions:
       # стал мёртвым кодом и удалён из файла в unmanaged-корне services. Исключение
       # path-exact: отдельный managed-модуль из одного транспортного файла был бы накладным.
       - packages/services/src/cua-permission-broker/stableCuaTransport.ts
+      # Remote browser bridge: узкий транспортный файл в unmanaged-корне services,
+      # регистрируется path-exact, чтобы не заводить отдельный managed-модуль.
+      - packages/services/src/node/remoteBrowserControl.ts
       # Increment 4.3: воспроизводимый бенчмарк кодового индекса. Это dev-скрипт
       # (запускается вручную, не попадает в сборку пакета), поэтому регистрировать его
       # как модуль не имеет смысла; держим исключение path-exact на один файл,

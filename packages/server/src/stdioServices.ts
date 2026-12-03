@@ -1,4 +1,8 @@
-import { createLocalServices, type ZCodeAgentCommandResolver } from "@zcode/services/node";
+import {
+  createLocalServices,
+  createRemoteBrowserControlExecutor,
+  type ZCodeAgentCommandResolver,
+} from "@zcode/services/node";
 import type { IChannel } from "@zcode/rpc";
 import { parseServiceAuthorityMode, resolveRemoteAgentNetworkFromEnv } from "@zcode/shared";
 
@@ -9,6 +13,7 @@ export { resolveRemoteAgentNetworkFromEnv };
 
 interface CreateStdioServicesOptions {
   topicResourceRelayChannel?: () => IChannel;
+  browserControlRelayChannel?: () => IChannel;
   env?: Record<string, string | undefined>;
   zcodeBuiltinProviderConfigFilePath: string;
   zcodeAgentCommandResolver?: ZCodeAgentCommandResolver;
@@ -25,6 +30,11 @@ export function createStdioServices(options: CreateStdioServicesOptions) {
   const services = createLocalServices({
     zcodeBuiltinProviderConfigFilePath: options.zcodeBuiltinProviderConfigFilePath,
     topicResourceRelayChannel: options.topicResourceRelayChannel,
+    browserControlExecutor:
+      authorityModeParseResult.mode === "desktop-attached-remote" &&
+      options.browserControlRelayChannel
+        ? createRemoteBrowserControlExecutor(options.browserControlRelayChannel)
+        : undefined,
     serviceAuthorityMode: authorityModeParseResult.mode,
     zcodeAgentCommandResolver: options.zcodeAgentCommandResolver,
     resolveRemoteAgentNetwork: async () => remoteAgentNetwork,

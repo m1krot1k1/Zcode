@@ -4,6 +4,7 @@ import type { IChannel } from "@zcode/rpc";
 import {
   ZCODE_VERSION,
   TOPIC_RESOURCE_RELAY_CHANNEL,
+  BROWSER_CONTROL_RELAY_CHANNEL,
   SERVICE_AUTHORITY_MODE_ENV,
   formatLogPrefix,
   formatZodError,
@@ -61,6 +62,7 @@ async function main() {
 
   // Phase 3: Initialize services and start stdio RPC server
   let topicResourceChannel: IChannel | undefined;
+  let browserControlChannel: IChannel | undefined;
   const zcodeBuiltinProviderConfigFilePath = await materializeBundledZCodeBuiltinProviderConfig({
     environmentConfigRoot: getAppConfigDir(),
     content: readBundledZCodeBuiltinProviderConfig(),
@@ -73,6 +75,10 @@ async function main() {
       if (!topicResourceChannel) throw new Error("Desktop topic resource channel is unavailable");
       return topicResourceChannel;
     },
+    browserControlRelayChannel: () => {
+      if (!browserControlChannel) throw new Error("Desktop browser control channel is unavailable");
+      return browserControlChannel;
+    },
   });
   if (authorityModeParseResult.invalidRawValue) {
     log(
@@ -84,6 +90,7 @@ async function main() {
     authorityModeParseResult.mode === "desktop-attached-remote"
       ? (client) => {
           topicResourceChannel = client.getChannel(TOPIC_RESOURCE_RELAY_CHANNEL);
+          browserControlChannel = client.getChannel(BROWSER_CONTROL_RELAY_CHANNEL);
         }
       : undefined,
   );

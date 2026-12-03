@@ -24,6 +24,7 @@ import {
   type RemotePromptAttachmentTransferService,
 } from "./promptAttachmentTransferService.js";
 import { createWindowTopicResourceRelay } from "./windowTopicResourceRelay.js";
+import { createWindowBrowserControlRelay } from "./windowBrowserControlRelay.js";
 import type {
   WindowRemoteConnectionCloseEvent,
   WindowRemoteConnectionHandle,
@@ -107,8 +108,10 @@ export async function createWindowRemoteConnectionHandle(params: {
   const closeListeners = new Set<(event: WindowRemoteConnectionCloseEvent) => void>();
   const reconnectListeners = new Set<() => void>();
   let topicResourceRelay: ReturnType<typeof createWindowTopicResourceRelay> | undefined;
+  let browserControlRelay: ReturnType<typeof createWindowBrowserControlRelay> | undefined;
   const notifyClose = (event: WindowRemoteConnectionCloseEvent) => {
     topicResourceRelay?.dispose();
+    browserControlRelay?.dispose();
     for (const listener of closeListeners) {
       listener(event);
     }
@@ -163,12 +166,17 @@ export async function createWindowRemoteConnectionHandle(params: {
       resolveServices: (scope) => remoteRegistry().resolveScopedServices(scope),
       getBots: () => hostState.activeServices?.getOptional(IBotsService),
     });
+    browserControlRelay = createWindowBrowserControlRelay({
+      getPeerAgentService: () => connection?.services.zcodeAgentService,
+      resolveServices: (scope) => remoteRegistry().resolveScopedServices(scope),
+    });
     try {
       connection = await connectServerRemote(admission.target, {
         signal: params.signal,
         fetchImpl: requireActiveHostApiNetworkTransport().fetch,
         commitMembership: admission.commit,
         topicResourceChannel: topicResourceRelay.channel,
+        browserControlChannel: browserControlRelay.channel,
         onClose: ({ code, reason }) => {
           sourceClosed = true;
           detachOwnSourceSettings();
@@ -177,6 +185,7 @@ export async function createWindowRemoteConnectionHandle(params: {
       });
     } catch (error) {
       topicResourceRelay.dispose();
+      browserControlRelay.dispose();
       throw error;
     }
   } else {
@@ -285,6 +294,7 @@ export async function createWindowRemoteConnectionHandle(params: {
 
   if (params.signal.aborted) {
     topicResourceRelay?.dispose();
+    browserControlRelay?.dispose();
     await disposeHostRemoteConnection(connection);
     throw new Error("远程连接已取消");
   }
@@ -409,6 +419,7 @@ export async function createWindowRemoteConnectionHandle(params: {
       disposed = true;
       detachOwnSourceSettings();
       topicResourceRelay?.dispose();
+      browserControlRelay?.dispose();
       closeListeners.clear();
       reconnectListeners.clear();
       managerStateSubscription?.dispose();
