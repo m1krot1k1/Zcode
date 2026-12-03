@@ -65,6 +65,21 @@ import { ZCodeAgentProcessManager } from "./zcodeAgentProcessManager.js";
 import { randomUUID } from "node:crypto";
 import { registerMemoryDiagnosticsProvider } from "#src/memoryDiagnostics.js";
 
+export const DEFAULT_AGENT_IDLE_TIMEOUT_MS = 15 * 60 * 1_000;
+
+/**
+ * 1.5GB idle-памяти копились из chat-процессов без idle-reclaim. 0 — явное отключение,
+ * отрицательное/NaN — безопасный default. ENV позволяет тюнить без релиза.
+ */
+export function resolveAgentIdleTimeoutMs(value?: number): number | undefined {
+  const envValue = process.env.ZCODE_AGENT_IDLE_TIMEOUT_MS;
+  const parsed = value ?? (envValue === undefined ? undefined : Number(envValue));
+  const timeout = parsed === undefined || !Number.isFinite(parsed) || parsed < 0
+    ? DEFAULT_AGENT_IDLE_TIMEOUT_MS
+    : parsed;
+  return timeout > 0 ? timeout : undefined;
+}
+
 export interface V4SubscriptionRoute {
   workspaceKey: string;
   topic: string;

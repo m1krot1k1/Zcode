@@ -2675,6 +2675,9 @@ exceptions:
       # Remote browser bridge: узкий транспортный файл в unmanaged-корне services,
       # регистрируется path-exact, чтобы не заводить отдельный managed-модуль.
       - packages/services/src/node/remoteBrowserControl.ts
+      # Тот же remote browser bridge на стороне Desktop Window Host: один relay-файл
+      # поверх существующего browserControlMainBridge, path-exact без нового модуля.
+      - packages/desktop/src/host/windowBrowserControlRelay.ts
       # Increment 4.3: воспроизводимый бенчмарк кодового индекса. Это dev-скрипт
       # (запускается вручную, не попадает в сборку пакета), поэтому регистрировать его
       # как модуль не имеет смысла; держим исключение path-exact на один файл,

@@ -402,7 +402,13 @@ export interface CreateZCodeAgentServiceOptions extends Omit<
   ZCodeAgentProcessManagerOptions,
   "idleTimeoutMs"
 > {
-  /** 仅供 MCP 状态探测进程使用，不能把空闲回收传给 chat。 */
+  /**
+   * Idle-reclaim chat-процесса. 0 отключает; undefined → 15 минут/ENV.
+   * Процесс убивается только после drained requests; сессии персистентны и
+   * переподнимаются при следующем запросе.
+   */
+  agentIdleTimeoutMs?: number;
+  /** 仅供 MCP 状态探测进程使用，不能把空闲回收传给 chat. */
   mcpStatusIdleTimeoutMs?: number;
   /** ACP remains Host-owned; desktop-attached remotes intentionally do not receive this port. */
   openCodeAcpRuntime?: Pick<
