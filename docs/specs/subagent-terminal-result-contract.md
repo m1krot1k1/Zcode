@@ -41,25 +41,13 @@
 `status: "failed"` и `unresolved: ["no textual summary"]`. Явный `fallbackStatus` остаётся
 победителем (DAG/lifecycle-пути сохраняют свою семантику).
 
-## R2. Default budget прямого Agent/Task
+## R2. Бюджеты прямого Agent/Task
 
-`AgentInputObjectSchema` и `TaskInputSchema` принимают optional-поле `budget` той же формы,
-что и `task_graph` узел:
-
-```ts
-budget?: { max_turns?: number; max_input_tokens?: number; max_wall_time_ms?: number };
-```
-
-Значения конвертируются в `SubagentExecutionBudget` один раз (snake_case → camelCase) и
-передаются в `SubagentPort.launch`. В `launchSubagent` (единственная точка прямого запуска)
-недостающие поля заполняются именованными константами:
-
-- `DEFAULT_DIRECT_SUBAGENT_MAX_INPUT_TOKENS = 400_000`;
-- `DEFAULT_DIRECT_SUBAGENT_MAX_WALL_TIME_MS = 900_000` (15 минут).
-
-`maxTurns` по умолчанию **не** подставляется: единственный владелец этого лимита — профиль
-и `subagents.maxTurns` (см. max-turns spec). Явные значения вызывающего всегда побеждают.
-`task_graph` узлы идут через `port.run` со своим `budget` и поведения не меняют.
+Прямой `Agent`/`Task` больше не принимает `budget` и не получает дефолтных
+token/wall-лимитов: `400k/15m` съедали контекст на reasoning до первого tool call и
+блокировали работу (реальная сессия: 0 tool_uses, 300–400k input tokens). `maxTurns`
+по-прежнему принадлежит профилю и `subagents.maxTurns`. Явные бюджеты остаются только у
+`task_graph` узлов: они идут через `port.run` со своим `budget` и поведения не меняют.
 
 ## R3. Partial checkpoint на limit
 

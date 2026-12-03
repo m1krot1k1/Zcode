@@ -9,10 +9,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  DEFAULT_DIRECT_SUBAGENT_MAX_INPUT_TOKENS,
-  DEFAULT_DIRECT_SUBAGENT_MAX_WALL_TIME_MS,
-} from "../src/subagent/runner-admission.js";
 import { createExploreSubagentPort } from "../src/subagent/runner.js";
 import type { ExploreSubagentRuntimeRequest } from "../src/subagent/runner-types.js";
 
@@ -64,11 +60,8 @@ describe("subagent runtime empty-report contract", () => {
       return error.context?.code === AgentErrorCode.SUBAGENT_EMPTY_REPORT;
     });
 
-    expect(captured?.budget).toMatchObject({
-      maxInputTokens: DEFAULT_DIRECT_SUBAGENT_MAX_INPUT_TOKENS,
-      maxWallTimeMs: DEFAULT_DIRECT_SUBAGENT_MAX_WALL_TIME_MS,
-    });
-    expect(captured?.budget?.maxTurns).toBeUndefined();
+    // Пользовательское решение: дефолтные token/wall-бюджеты сняты; лимит только явный.
+    expect(captured?.budget).toBeUndefined();
     expect((await port.getTask?.("agent_empty_report"))?.status).toBe("failed");
   });
 });

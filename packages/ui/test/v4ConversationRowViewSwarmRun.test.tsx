@@ -115,6 +115,7 @@ describe("ConversationRowView swarm row", () => {
       ...context,
       rootSessionId: "root-session-1",
       onOpenSubagentSession,
+      subagentRuntimeStatusById: { "child-session-1": "running" },
     };
     render(
       createElement(
@@ -138,6 +139,8 @@ describe("ConversationRowView swarm row", () => {
     const agents = screen.getByLabelText("Swarm agents");
     expect(agents.textContent).toContain("researcher");
     expect(agents.textContent).toContain("implementer");
+    expect(agents.textContent).toContain("Running");
+    expect(agents.textContent).toContain("Finished");
     expect(agents.textContent).not.toContain("child-session-");
     expect(screen.queryByTestId("swarm-child-output-toggle-child-session-2")).toBeNull();
     expect(acquire).not.toHaveBeenCalled();

@@ -92,6 +92,8 @@ export interface ConversationRowRenderContext {
   onOpenSubagentSession?: (request: OpenSubagentSideTabRequest) => void;
   /** 转写内的「所有代理」入口：目录页由宿主补齐 workspace 身份与 root session。 */
   onOpenSubagentDirectory?: (request: OpenSubagentDirectorySideTabRequest) => void;
+  /** Активные дочерние агенты из conversation snapshot: childSessionId → status. */
+  subagentRuntimeStatusById?: Readonly<Record<string, "running" | "waiting" | "blocked">>;
   onOpenPlanDetail?: (request: OpenPlanDetailSideTabRequest) => void;
   /** 插件 UI：内联卡片请求在侧栏打开；RowView 补 parentSessionId 与 workspace 字段。 */
   onOpenWorkflowRun?: (request: OpenWorkflowRunSideTabRequest) => void;

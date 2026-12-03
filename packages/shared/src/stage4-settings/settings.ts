@@ -89,6 +89,24 @@ export const browserAssistantSettingsSchema = z
   .strict();
 export type BrowserAssistantSettings = z.infer<typeof browserAssistantSettingsSchema>;
 
+/**
+ * Marketplace auto-accept policy (skills / plugins / MCP).
+ *
+ * Default is explicit opt-in (`false` for every kind): marketplace installs are manual today,
+ * and `promptEnhancerSettings.autoInstallSuggestedSkills` is a different (suggested-skill) flow
+ * that must not be conflated with this policy. This section only removes the extra marketplace
+ * confirmation for ZCode-initiated installs; permission, signature and trust gates always run.
+ * See docs/specs/2026-12-03-marketplace-auto-accept.md.
+ */
+export const marketplaceAutoAcceptSettingsSchema = z
+  .object({
+    skills: z.boolean().default(false),
+    plugins: z.boolean().default(false),
+    mcp: z.boolean().default(false),
+  })
+  .strict();
+export type MarketplaceAutoAcceptSettings = z.infer<typeof marketplaceAutoAcceptSettingsSchema>;
+
 export const stage4SettingsObjectSchema = z.object({
   agentCoreAdvanced: agentCoreAdvancedSettingsSchema.default({
     enableAutoRepairLoop: true,
@@ -154,6 +172,11 @@ export const stage4SettingsObjectSchema = z.object({
     ariaSnapshotMaxNodes: 4_000,
     autoCloseDialogs: true,
   }),
+  marketplaceAutoAcceptSettings: marketplaceAutoAcceptSettingsSchema.default({
+    skills: false,
+    plugins: false,
+    mcp: false,
+  }),
 });
 
 /**
@@ -185,6 +208,7 @@ export const stage4SettingsPatchSchema = z.object({
   codeIndexSettings: codeIndexSettingsSchema.optional(),
   sandboxSettings: sandboxSettingsSchema.optional(),
   browserAssistantSettings: browserAssistantSettingsSchema.optional(),
+  marketplaceAutoAcceptSettings: marketplaceAutoAcceptSettingsSchema.optional(),
 });
 
 export type Stage4Settings = z.infer<typeof stage4SettingsObjectSchema>;

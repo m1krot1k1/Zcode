@@ -1,11 +1,6 @@
 import { AgentErrorCode, isCoreError } from "@zcode/contracts";
 import { describe, expect, it } from "vitest";
-import {
-  DEFAULT_DIRECT_SUBAGENT_MAX_INPUT_TOKENS,
-  DEFAULT_DIRECT_SUBAGENT_MAX_WALL_TIME_MS,
-  applyDefaultSubagentExecutionBudget,
-  toSubagentExecutionBudget,
-} from "../src/subagent/runner-admission.js";
+import { toSubagentExecutionBudget } from "../src/subagent/runner-admission.js";
 import { assertSubagentFinalReport } from "../src/subagent/runner-execution.js";
 import { isSubagentLimitError } from "../src/subagent/runner-task-runtime.js";
 import { deriveWorkResult } from "../src/subagent/runner-work-result.js";
@@ -84,21 +79,8 @@ describe("direct subagent execution budget", () => {
     ).toEqual({ maxTurns: 7, maxInputTokens: 1234, maxWallTimeMs: 5678 });
   });
 
-  it("applies token and wall-time defaults when the caller omits them", () => {
-    expect(applyDefaultSubagentExecutionBudget(undefined)).toEqual({
-      maxInputTokens: DEFAULT_DIRECT_SUBAGENT_MAX_INPUT_TOKENS,
-      maxWallTimeMs: DEFAULT_DIRECT_SUBAGENT_MAX_WALL_TIME_MS,
-    });
-  });
-
-  it("keeps explicit limits and does not invent maxTurns", () => {
-    expect(
-      applyDefaultSubagentExecutionBudget({
-        maxTurns: 3,
-        maxInputTokens: 100,
-        maxWallTimeMs: 200,
-      }),
-    ).toEqual({ maxTurns: 3, maxInputTokens: 100, maxWallTimeMs: 200 });
+  it("does not invent defaults when the caller omits a budget", () => {
+    expect(toSubagentExecutionBudget({})).toEqual({});
   });
 });
 

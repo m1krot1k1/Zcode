@@ -7206,7 +7206,7 @@
   "conversation.swarm.childTitle": "Задача роя {index}",
   "conversation.swarm.agents": "Агенты роя",
   "conversation.swarm.headerMeta": "Задач: {count} · {time}",
-  "conversation.swarm.agentOrdinal": "Агент #{index}",
+  "conversation.swarm.agentStatus.finished": "Завершён",
   "conversation.swarm.openDirectory": "Все агенты",
   "conversation.swarm.openDirectoryAction": "Открыть панель агентов",
   "tokenDebug.open": "Открыть диагностику токенов",

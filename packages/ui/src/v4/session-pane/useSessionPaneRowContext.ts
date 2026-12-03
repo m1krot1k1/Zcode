@@ -213,6 +213,11 @@ export function useSessionPaneRowContext(params: UseSessionPaneRowContextParams)
         runtimeReady && sessionId && subagentDirectoryAvailable
           ? handleOpenSubagentDirectory
           : undefined,
+      subagentRuntimeStatusById: snapshot?.subagents?.running.length
+        ? Object.fromEntries(
+            snapshot.subagents.running.map((item) => [item.childSessionId, item.status]),
+          )
+        : undefined,
       onOpenPlanDetail: runtimeReady && onOpenPlanDetail ? handleOpenPlanDetail : undefined,
       onOpenWorkflowRun: runtimeReady && onOpenWorkflowRun ? handleOpenWorkflowRun : undefined,
       onOpenWorkflowActor:

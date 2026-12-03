@@ -81,6 +81,91 @@ function SwarmStatusIcon({
   }
 }
 
+type SwarmChildStatus =
+  | "running"
+  | "waiting"
+  | "blocked"
+  | "success"
+  | "failed"
+  | "cancelled"
+  | "finished";
+
+const SWARM_CHILD_STATUS_TONE: Record<
+  SwarmChildStatus,
+  { rail: string; accent: string; labelId: string }
+> = {
+  running: {
+    rail: "bg-brand",
+    accent: "text-brand",
+    labelId: "subagentDirectory.status.running",
+  },
+  waiting: {
+    rail: "bg-warning",
+    accent: "text-warning",
+    labelId: "subagentDirectory.status.waiting",
+  },
+  blocked: {
+    rail: "bg-[var(--color-danger)]",
+    accent: "text-[var(--color-danger)]",
+    labelId: "subagentDirectory.status.blocked",
+  },
+  success: {
+    rail: "bg-success",
+    accent: "text-success",
+    labelId: "subagentDirectory.status.success",
+  },
+  failed: {
+    rail: "bg-[var(--color-danger)]",
+    accent: "text-[var(--color-danger)]",
+    labelId: "subagentDirectory.status.failed",
+  },
+  cancelled: {
+    rail: "bg-border",
+    accent: "text-foreground-subtle",
+    labelId: "subagentDirectory.status.cancelled",
+  },
+  finished: {
+    rail: "bg-border",
+    accent: "text-foreground-subtle",
+    labelId: "conversation.swarm.agentStatus.finished",
+  },
+};
+
+function resolveSwarmChildStatus(
+  runStatus: SwarmRunRow["status"],
+  liveStatus: "running" | "waiting" | "blocked" | undefined,
+): SwarmChildStatus {
+  if (liveStatus) return liveStatus;
+  if (runStatus === "completed") return "success";
+  if (runStatus === "failed") return "failed";
+  if (runStatus === "cancelled") return "cancelled";
+  if (runStatus === "planning") return "waiting";
+  return "finished";
+}
+
+function SwarmChildStatusIcon({
+  status,
+  className,
+}: {
+  status: SwarmChildStatus;
+  className?: string;
+}) {
+  if (status === "running") {
+    return (
+      <LoaderCircleIcon
+        aria-hidden
+        className={cn("animate-spin motion-reduce:animate-none", className)}
+      />
+    );
+  }
+  if (status === "waiting") return <CircleDashedIcon aria-hidden className={className} />;
+  if (status === "blocked" || status === "failed") {
+    return <CircleAlertIcon aria-hidden className={className} />;
+  }
+  if (status === "cancelled") return <BanIcon aria-hidden className={className} />;
+  return <CheckCircle2Icon aria-hidden className={className} />;
+}
+
 function swarmInitial(title: string): string | null {
   const first = Array.from(title.trim())[0];
   return first ? first.toUpperCase() : null;
@@ -167,6 +252,12 @@ export const SwarmRunRowView = memo(function SwarmRunRowView({
                   { id: "conversation.swarm.childTitle" },
                   { index: String(index + 1) },
                 );
+              const agentStatus = resolveSwarmChildStatus(
+                row.status,
+                context.subagentRuntimeStatusById?.[childSessionId],
+              );
+              const agentTone = SWARM_CHILD_STATUS_TONE[agentStatus];
+              const agentStatusLabel = intl.formatMessage({ id: agentTone.labelId });
               if (!parentSessionId || !openChildSession) {
                 return (
                   <SwarmChildPreview
@@ -200,13 +291,13 @@ export const SwarmRunRowView = memo(function SwarmRunRowView({
                   >
                     <span
                       aria-hidden
-                      className={cn("absolute inset-y-2 left-0 w-0.5 rounded-full", tone.rail)}
+                      className={cn("absolute inset-y-2 left-0 w-0.5 rounded-full", agentTone.rail)}
                     />
                     <span
                       aria-hidden
                       className={cn(
                         "flex size-7 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-ui-sm font-semibold",
-                        tone.accent,
+                        agentTone.accent,
                       )}
                     >
                       {swarmInitial(title) ?? <NetworkIcon className="size-3.5" />}
@@ -215,11 +306,14 @@ export const SwarmRunRowView = memo(function SwarmRunRowView({
                       <span className="block truncate text-ui-base font-medium text-foreground">
                         {title}
                       </span>
-                      <span className="mt-0.5 block truncate text-ui-sm text-foreground-subtlest">
-                        {intl.formatMessage(
-                          { id: "conversation.swarm.agentOrdinal" },
-                          { index: String(index + 1) },
-                        )}
+                      <span className="mt-0.5 flex min-w-0 items-center gap-1 text-ui-sm text-foreground-subtle">
+                        <SwarmChildStatusIcon
+                          status={agentStatus}
+                          className={cn("size-3 shrink-0", agentTone.accent)}
+                        />
+                        <span className="truncate">
+                          {agentStatusLabel} · #{index + 1}
+                        </span>
                       </span>
                     </span>
                     <ChevronRightIcon

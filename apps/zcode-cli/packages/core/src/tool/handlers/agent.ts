@@ -23,7 +23,6 @@ import {
   matchAgentTypeInCatalog,
   resolveAgentBackgroundPolicy,
 } from "../../subagent/profile.js";
-import { toSubagentExecutionBudget } from "../../subagent/runner-admission.js";
 
 /** Spawn preflight: `requires` capabilities must already be installed. */
 export async function assertRequiredCapabilities(
@@ -736,7 +735,6 @@ const agentHandler: ToolHandler = async (input, context) => {
       agentType,
       description: parsed.description,
       prompt: parsed.prompt,
-      ...(parsed.budget ? { budget: toSubagentExecutionBudget(parsed.budget) } : {}),
       ...(parsed.write_paths === undefined ? {} : { writePaths: parsed.write_paths }),
       ...(parsed.acceptance_criteria === undefined
         ? {}

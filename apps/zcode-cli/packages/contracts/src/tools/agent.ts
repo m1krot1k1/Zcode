@@ -239,7 +239,6 @@ const AgentInputObjectSchema = z.object({
   task_graph: AgentTaskGraphSchema.optional().describe(
     "Optional bounded foreground task graph. Every dependency must reference a unique node in the graph; dependencies cannot contain cycles. Do not combine with run_in_background:true or top-level acceptance_criteria.",
   ),
-  budget: AgentTaskGraphNodeBudgetSchema.optional(),
   // 修复依据：Agent 与递归 Task 必须共享精确角色合同，缺省角色会静默落到通用代理。
   subagent_type: z
     .string()
