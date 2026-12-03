@@ -4267,7 +4267,7 @@ const enUS: Record<string, string> = {
   "conversation.swarm.childTitle": "Swarm task {index}",
   "conversation.swarm.agents": "Swarm agents",
   "conversation.swarm.headerMeta": "{count} tasks · {time}",
-  "conversation.swarm.agentStatus.finished": "Finished",
+  "conversation.swarm.agentStatus.finished": "Idle",
   "conversation.swarm.openDirectory": "All agents",
   "conversation.swarm.openDirectoryAction": "Open the agents panel",
   "settings.openCode.operationFailed": "The OpenCode operation failed.",

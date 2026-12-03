@@ -3982,7 +3982,7 @@ const zhCN: Record<string, string> = {
   "conversation.swarm.childTitle": "群组任务 {index}",
   "conversation.swarm.agents": "群组智能体",
   "conversation.swarm.headerMeta": "{count} 个任务 · {time}",
-  "conversation.swarm.agentStatus.finished": "已结束",
+  "conversation.swarm.agentStatus.finished": "未运行",
   "conversation.swarm.openDirectory": "全部智能体",
   "conversation.swarm.openDirectoryAction": "打开智能体面板",
   "settings.openCode.operationFailed": "OpenCode 操作失败。",

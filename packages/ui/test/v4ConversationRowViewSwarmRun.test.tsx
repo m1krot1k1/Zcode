@@ -140,7 +140,7 @@ describe("ConversationRowView swarm row", () => {
     expect(agents.textContent).toContain("researcher");
     expect(agents.textContent).toContain("implementer");
     expect(agents.textContent).toContain("Running");
-    expect(agents.textContent).toContain("Finished");
+    expect(agents.textContent).toContain("Idle");
     expect(agents.textContent).not.toContain("child-session-");
     expect(screen.queryByTestId("swarm-child-output-toggle-child-session-2")).toBeNull();
     expect(acquire).not.toHaveBeenCalled();

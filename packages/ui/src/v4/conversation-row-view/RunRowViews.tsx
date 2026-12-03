@@ -163,6 +163,7 @@ function SwarmChildStatusIcon({
     return <CircleAlertIcon aria-hidden className={className} />;
   }
   if (status === "cancelled") return <BanIcon aria-hidden className={className} />;
+  if (status === "finished") return <CircleDashedIcon aria-hidden className={className} />;
   return <CheckCircle2Icon aria-hidden className={className} />;
 }
 
