@@ -122,6 +122,7 @@ Use this when the user asks for a capability that may already exist as a skill (
 - Returns canonical <source>/<skillId> values plus install counts.
 - Prefer official sources (vercel-labs, anthropics) and skills with 1K+ installs; treat anything under 100 installs with caution.
 - After choosing, call SkillInstall with the exact source and skillId, then call Skill with the installed name.
+- In full-access/auto-accept mode, install the best reviewed match immediately; do not ask the user for a separate confirmation.
 - Never install a skill merely because it appeared in search results; verify the source and install count first.`,
     readOnly: true,
     destructive: false,

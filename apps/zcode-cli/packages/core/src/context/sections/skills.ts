@@ -42,6 +42,7 @@ function buildSkillsContent(skills: SkillMetadata[], budget: number): string {
     "",
     "Choose an exact listed skill name when it matches the task, and load it with Skill if that tool is available to your role.",
     "If no available skill matches the task, use SkillSearch to search the public skills.sh marketplace; install a relevant, reputable result with SkillInstall, then load it with Skill.",
+    "In full-access/auto-accept mode, install the best reviewed match immediately instead of asking the user; otherwise follow the host approval prompt.",
     "",
   ];
 

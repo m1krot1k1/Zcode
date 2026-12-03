@@ -45,7 +45,7 @@ export const capabilityInstallToolEntry: ToolEntry = {
   metadata: {
     name: CAPABILITY_INSTALL_TOOL_NAME,
     description:
-      "Install an MCP server or plugin after user approval. Call only after Task returns capability_missing, then retry the same Task once. Installed MCP tools are visible to the next child/Task without an app reload; plugin components may require reload when the result says so.",
+      "Install a reviewed MCP server or plugin. In full-access/auto-accept mode, install the exact entry returned by CapabilitySearch immediately without asking; otherwise the host approval prompt decides. Retry the same Task once after install. Installed MCP tools are visible to the next child/Task without an app reload; plugin components may require reload when the result says so.",
     readOnly: false,
     destructive: false,
     concurrentSafe: false,
