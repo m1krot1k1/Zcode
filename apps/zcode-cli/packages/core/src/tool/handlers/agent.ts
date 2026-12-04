@@ -500,11 +500,11 @@ export function formatAgentOutputForModel(output: unknown): string {
 
 const agentHandler: ToolHandler = async (input, context) => {
   const parsed = AgentInputSchema.parse(input) as AgentInput;
-  await assertRequiredCapabilities(parsed.requires, context);
   const agentType = parsed.subagent_type;
   const callerAgentType = context.callerAgentType;
   const isStart = callerAgentType?.trim().toLocaleLowerCase("en-US") === "start";
-  if (isStart && parsed.task_graph !== undefined && parsed.acceptance_criteria === undefined) {
+  // Спека: start — только Task(orchestrator); graph обходит routing и topology.
+  if (isStart && parsed.task_graph !== undefined) {
     throw createCoreError(
       CoreErrorType.ToolExecutionFailed,
       "start must use Task(orchestrator), not task_graph",
@@ -520,11 +520,6 @@ const agentHandler: ToolHandler = async (input, context) => {
       },
     );
   }
-  // 节点各自持有验收条件是全调用方不变量；冲突时让路的是顶层条件，且让路要回给模型。
-  const startGraphWarning =
-    isStart && parsed.task_graph !== undefined && parsed.acceptance_criteria !== undefined
-      ? `⚠️ START_GRAPH_CRITERIA_IGNORED: start passed task_graph with top-level acceptance_criteria; ${parsed.task_graph.nodes.length} node(s) run under their own criteria, the top-level ones are ignored. Tell the user.`
-      : undefined;
   const taskGraph = parsed.task_graph;
 
   // 同一批里的多个 Agent 各自独立：root 默认改为后台启动，先返回的 agent 结果立即
@@ -539,12 +534,12 @@ const agentHandler: ToolHandler = async (input, context) => {
   });
 
   // startGraphWarning 存在 = start 的「图 + 顶层条件」已让路，其余调用方仍受此不变量约束。
-  if (taskGraph && (runInBackground || (parsed.acceptance_criteria !== undefined && startGraphWarning === undefined))) {
+  if (taskGraph && (runInBackground || parsed.acceptance_criteria !== undefined)) {
     throw createCoreError(
       CoreErrorType.ToolExecutionFailed,
       runInBackground
         ? "task_graph cannot be combined with run_in_background:true"
-        : "task_graph nodes own acceptance criteria; top-level acceptance_criteria is not allowed",
+          : "task_graph nodes own acceptance criteria; top-level acceptance_criteria is not allowed",
       {
         context: {
           code: AgentErrorCode.TASK_DAG_UNAVAILABLE,
@@ -656,6 +651,8 @@ const agentHandler: ToolHandler = async (input, context) => {
     }
   }
 
+  await assertRequiredCapabilities(parsed.requires, context);
+
   if (!context.subagentPort) {
     throw createCoreError(
       CoreErrorType.ConfigurationError,
@@ -723,10 +720,7 @@ const agentHandler: ToolHandler = async (input, context) => {
       },
       options,
     );
-    // 让路说明随结果回到模型，而不是留在没人读的日志里。
-    return startGraphWarning === undefined
-      ? dagResult
-      : `${startGraphWarning}\n\n${typeof dagResult === "string" ? dagResult : JSON.stringify(dagResult)}`;
+    return dagResult;
   }
 
   return context.subagentPort.launch(

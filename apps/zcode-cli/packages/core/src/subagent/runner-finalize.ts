@@ -49,7 +49,8 @@ export async function finalizeBackgroundCompletion(
 ): Promise<void> {
   const current = registry.get(lifecycle.agentId);
   if (!current || isTerminalRuntimeTask(current)) return;
-  registry.beginSubagentTaskFinalization(lifecycle.agentId);
+  // Deadline/stop может выиграть гонку: terminal пишет только владелец finalization.
+  if (!registry.beginSubagentTaskFinalization(lifecycle.agentId)) return;
 
   const acceptedOutput: AgentCompletedOutput = {
     ...completed.output,
@@ -61,6 +62,8 @@ export async function finalizeBackgroundCompletion(
       lifecycle.runTraceContext,
     ),
   };
+  const afterAcceptance = registry.get(lifecycle.agentId);
+  if (!afterAcceptance || afterAcceptance.status !== "running") return;
 
   await writeCompletedAgentArtifacts(lifecycle, request, acceptedOutput);
   const notification = formatLocalAgentTaskNotification({
@@ -163,7 +166,7 @@ export async function finalizeBackgroundFailure(
 ): Promise<void> {
   const current = registry.get(lifecycle.agentId);
   if (!current || isTerminalRuntimeTask(current)) return;
-  registry.beginSubagentTaskFinalization(lifecycle.agentId);
+  if (!registry.beginSubagentTaskFinalization(lifecycle.agentId)) return;
 
   // background runner 收到的通常是 Turn failure wrapper，直接读 message
   // 会把 provider 的 429 原文替换成通用的 “Turn execution failed”；这里只选择
@@ -176,6 +179,8 @@ export async function finalizeBackgroundFailure(
   const errorMessage = partialReport
     ? `${baseErrorMessage}\n\nPartial report:\n${partialReport}`
     : baseErrorMessage;
+  const afterPartial = registry.get(lifecycle.agentId);
+  if (!afterPartial || afterPartial.status !== "running") return;
   const completedAt = new Date();
   const totalDurationMs = Date.now() - lifecycle.startedAt;
   await writeFailedAgentArtifacts(lifecycle, request, errorMessage);

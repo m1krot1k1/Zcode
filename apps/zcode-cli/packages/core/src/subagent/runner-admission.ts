@@ -54,7 +54,12 @@ export interface AutoBackgroundTimer {
   promise: Promise<{ kind: "backgrounded" | "ignored" }>;
 }
 
-const SUBAGENT_CAPACITY_WAIT_TIMEOUT_MS = 10 * 60_000;
+const DEFAULT_SUBAGENT_CAPACITY_WAIT_TIMEOUT_MS = 10 * 60_000;
+
+function resolveSubagentCapacityWaitTimeoutMs(): number {
+  const raw = Number(process.env.ZCODE_SUBAGENT_CAPACITY_WAIT_TIMEOUT_MS);
+  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_SUBAGENT_CAPACITY_WAIT_TIMEOUT_MS;
+}
 const SUBAGENT_CAPACITY_POLL_MS = 1_000;
 
 /**
@@ -69,7 +74,7 @@ export async function registerSubagentTaskWithCapacityWait(
 ): Promise<RuntimeTaskAdmissionResult> {
   let admission = registerSubagentTask(registry, task, cancellation);
   if (admission.accepted || admission.reason !== "active_limit") return admission;
-  const deadlineAt = Date.now() + SUBAGENT_CAPACITY_WAIT_TIMEOUT_MS;
+  const deadlineAt = Date.now() + resolveSubagentCapacityWaitTimeoutMs();
   while (
     !admission.accepted &&
     admission.reason === "active_limit" &&

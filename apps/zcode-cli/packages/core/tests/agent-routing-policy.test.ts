@@ -404,11 +404,12 @@ describe("Agent/Task caller routing policy", () => {
   it.each([
     ["Agent", agentToolEntry],
     ["Task", taskToolEntry],
-  ] as const)("%s runs start's task_graph instead of silently dropping it", async (_name, entry) => {
+  ] as const)("%s rejects start's task_graph even with top-level criteria", async (_name, entry) => {
     const launch = vi.fn(async () => completedOutput("orchestrator"));
     const runTaskDag = vi.fn(async () => completedOutput("orchestrator"));
 
-    const result = await entry.handler(
+    await expect(
+      entry.handler(
         {
           description: "orchestrate",
           prompt: "run the graph",
@@ -417,16 +418,14 @@ describe("Agent/Task caller routing policy", () => {
           acceptance_criteria: [],
         },
         createContext({
-          // 图现在真的会执行，所以它的节点角色也真的会被校验。
           callerAgentType: "start",
           availableAgentTypes: ["orchestrator", "coder", "researcher"],
           subagentPort: { launch, runTaskDag } as never,
         }),
-      );
-    // 回归：提交的图必须真的被执行；旧行为把它丢掉、改用普通 orchestrator，且无任何说明。
-    expect(runTaskDag).toHaveBeenCalledTimes(1);
+      ),
+    ).rejects.toThrow("start must use Task(orchestrator), not task_graph");
+    expect(runTaskDag).not.toHaveBeenCalled();
     expect(launch).not.toHaveBeenCalled();
-    expect(String(result)).toContain("START_GRAPH_CRITERIA_IGNORED");
   });
 
   it.each([
